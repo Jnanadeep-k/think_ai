@@ -45,6 +45,7 @@ interface Props {
 
 export function GuidedTourOverlay({ role, onDismiss }: Props) {
   const [currentStep, setCurrentStep] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
   const relevantSteps = tourSteps.filter((step) => step.role.includes(role));
   const step = relevantSteps[currentStep];
 
@@ -52,11 +53,12 @@ export function GuidedTourOverlay({ role, onDismiss }: Props) {
     if (currentStep < relevantSteps.length - 1) {
       setCurrentStep(currentStep + 1);
     } else {
-      onDismiss();
+      setDismissed(true);
+      onDismiss?.();
     }
   };
 
-  if (!step) {
+  if (!step || dismissed) {
     return null;
   }
 
@@ -69,7 +71,7 @@ export function GuidedTourOverlay({ role, onDismiss }: Props) {
         <Text style={styles.title}>{step.title}</Text>
         <Text style={styles.description}>{step.description}</Text>
         <View style={styles.actions}>
-          <Pressable onPress={onDismiss} testID="tour-skip" accessibilityRole="button">
+          <Pressable onPress={() => { setDismissed(true); onDismiss?.(); }} testID="tour-skip" accessibilityRole="button">
             <Text style={styles.skipText}>Skip tour</Text>
           </Pressable>
           <Pressable

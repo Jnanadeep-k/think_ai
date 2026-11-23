@@ -10,7 +10,13 @@ const {
     updateEnrollment,
     deleteEnrollment
 } = require("../controllers/enrollmentController");
-const { createSession, getSessionById, updateSession, deleteSession } = require("../controllers/sessionController");
+
+const {
+    validateEnrollmentCreate,
+    validateEnrollmentUpdate,
+    validateEnrollmentId
+} = require("../validations/enrollmentValidation");
+
 /**
  * @swagger
  * tags:
@@ -26,9 +32,11 @@ const { createSession, getSessionById, updateSession, deleteSession } = require(
  *     tags: [Enrollments]
  *     responses:
  *       200:
- *         description: List of enrollments
+ *         description: List of enrollments (staff see all; learners see only their own)
+ *       401:
+ *         description: Authentication required
  */
-router.get("/", getEnrollments);
+router.get("/", authenticateToken, getEnrollments);
 
 /**
  * @swagger
@@ -49,7 +57,6 @@ router.get("/", getEnrollments);
  *       404:
  *         description: Enrollment not found
  */
-router.get("/:id", getEnrollmentById);
 
 /**
  * @swagger
@@ -84,7 +91,6 @@ router.get("/:id", getEnrollmentById);
  *       201:
  *         description: Enrollment created successfully
  */
-router.post("/", createEnrollment);
 router.post(
     "/",
     authenticateToken,
@@ -159,6 +165,7 @@ router.patch(
  */
 router.get(
     "/:id",
+    authenticateToken,
     validateEnrollmentId,
     getEnrollmentById
 );
@@ -202,7 +209,6 @@ router.get(
  *       404:
  *         description: Enrollment not found
  */
-router.put("/:id", updateEnrollment);
 router.put(
     "/:id",
     authenticateToken,
@@ -232,11 +238,6 @@ router.put(
  *       404:
  *         description: Enrollment not found
  */
-router.delete("/:id", deleteEnrollment);
-router.post("/sessions", createSession);
-router.get("/sessions/:id", getSessionById);
-router.put("/sessions/:id", updateSession);
-router.delete("/sessions/:id", deleteSession);
 router.delete(
     "/:id",
     authenticateToken,

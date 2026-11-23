@@ -50,10 +50,14 @@ const studioRoutes = require("./src/routes/studioRoutes");
 // SESSION / PASSPORT
 // ============================================================
 
-const session = require("express-session");
-const passport = require("passport");
-
-require("./config/passport");
+// Google OAuth via passport is opt-in: it is only loaded when its
+// credentials and a real session secret are configured. Without them
+// the strategy constructor throws, so it must not load unconditionally.
+const googleOAuthEnabled = Boolean(
+    process.env.GOOGLE_CLIENT_ID &&
+    process.env.GOOGLE_CLIENT_SECRET &&
+    process.env.SESSION_SECRET
+);
 
 // ============================================================
 // DATABASE CONFIG
@@ -75,7 +79,14 @@ app.use(cors({origin: '*'}));
 
 app.use(
     express.json({
-        limit: "1mb"
+        limit: "1mb",
+        // Payment webhook signatures are computed over the exact raw bytes,
+        // so keep them for webhook routes only.
+        verify: (req, res, buf) => {
+            if (req.originalUrl.includes("/payments/webhooks/")) {
+                req.rawBody = Buffer.from(buf);
+            }
+        }
     })
 );
 
@@ -94,21 +105,22 @@ app.use(morgan("dev", {
 // SESSION
 // ============================================================
 
-app.use(
-    session({
-        secret:
-            process.env.SESSION_SECRET ||
-            "your_secret_fallback",
+if (googleOAuthEnabled) {
+    const session = require("express-session");
+    const passport = require("passport");
+    require("./config/passport");
 
-        resave: false,
+    app.use(
+        session({
+            secret: process.env.SESSION_SECRET,
+            resave: false,
+            saveUninitialized: false
+        })
+    );
 
-        saveUninitialized: false
-    })
-);
-
-app.use(passport.initialize());
-
-app.use(passport.session());
+    app.use(passport.initialize());
+    app.use(passport.session());
+}
 
 // ============================================================
 // SWAGGER
@@ -218,6 +230,10 @@ app.use("/api/lesson-progress", lessonProgressRoutes);
 
 app.use("/api/certificates", certificateRoutes);
 
+// NOTE: routes/certificateTemplateRoutes.js is intentionally NOT mounted: the
+// Prisma schema has no CertificateTemplate model, so every call would 500.
+// Mount it at /api/certificate-templates once that model + migration exist.
+
 app.use("/api/assessments", assessmentRoutes);
 
 app.use("/api/attendance", attendanceRoutes);
@@ -238,6 +254,9 @@ app.use("/api/analytics", analyticsRoutes);
 app.use("/api/notifications", notificationPreferenceRoutes);
 
 app.use("/api/demo", demoRoutes);
+
+// Voice (speech-to-text) proxy. Provider keys stay server-side.
+app.use("/api/voice", require("./routes/voiceRoutes"));
 
 // ============================================================
 // STATIC CERTIFICATE FILES

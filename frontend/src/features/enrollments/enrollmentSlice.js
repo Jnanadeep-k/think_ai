@@ -1,5 +1,5 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import { getEnrollments } from '../../api/enrollmentApi';
+import { getMyEnrollments } from '../../api/enrollmentApi';
 
 const initialState = {
   myEnrollments: [],   
@@ -14,7 +14,9 @@ export const fetchMyEnrollments = createAsyncThunk(
       return rejectWithValue('No logged-in user email available.');
     }
     try {
-      const response = await getEnrollments();
+      // Server already scopes this list to the signed-in user; the email
+      // filter is kept as a defensive check.
+      const response = await getMyEnrollments();
       const all = response.data?.data || [];
       const mine = all.filter(
         (e) => e.studentEmail?.toLowerCase() === studentEmail.toLowerCase()

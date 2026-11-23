@@ -11,7 +11,7 @@
     "lint": "node --check server.js && node --check app.js",
     "build": "node --check server.js && node --check app.js",
     "test:audit": "node --test auditLogService.test.js authFlow.test.js communityModeration.test.js discountCheck.test.js",
-    "test:ci": "node --test auditLogService.test.js emailIntegration.test.js notificationPreferenceService.test.js paymentEdgeCases.test.js",
+    "test:ci": "node --test auditLogService.test.js emailIntegration.test.js notificationPreferenceService.test.js paymentEdgeCases.test.js voiceRoutes.test.js",
     "test:param": "node --test lms/tests/*.test.js",
     "test:param:db": "node --test lms/tests/database.integration.lms/tests/desktop-database.integration.lms/tests/web-database.integration.js",
     "stress:param": "node lms/scripts/stress.js",

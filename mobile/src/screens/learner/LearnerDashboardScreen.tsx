@@ -1,4 +1,6 @@
-import {
+  import React, { useEffect, useState, useMemo, useCallback } from 'react';
+  import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -35,6 +37,7 @@ import {
   getCourseCategoryId,
   sortCourses,
 } from '@/utils/course';
+import { LmsSyncIndicator } from '@/lms/SyncIndicator';
 
 export function LearnerDashboardScreen({
   navigation,

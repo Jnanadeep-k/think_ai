@@ -19,11 +19,12 @@ import { useThemedStyles } from '@/theme/useThemedStyles';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
- * Minimal sign-in for the deep-link auth gate and the E2E journey. The forum
- * and payment APIs identify the learner by `x-user-id`, so a real password is
- * verified server-side in the LMS; this screen only stores the identity.
+ * Email/password sign-in against POST /api/auth/login. On success it stores
+ * the session (user id + JWT). It does not navigate itself: RootNavigator is
+ * keyed on the session, so it re-mounts on the role's home screen
+ * (LmsHome for learners, AdminHome for admins) once the session changes.
  */
-export function LoginScreen({ navigation }: ScreenProps<'Login'>) {
+export function LoginScreen(_props: ScreenProps<'SignIn' | 'Login'>) {
   const styles = useThemedStyles(createStyles);
   const { palette } = useTheme();
   const [email, setEmail] = useState('');
@@ -60,7 +61,8 @@ export function LoginScreen({ navigation }: ScreenProps<'Login'>) {
       await signIn(String(payload.user.id), payload.token);
       // Permission may be declined; that must never block sign-in.
       void registerPushNotifications().catch(() => undefined);
-      navigation.replace('LearnerDashboard');
+      // No manual navigation: the session change re-mounts the navigator on
+      // the correct home route for this user's role.
     } catch (loginError) {
       setError(
         loginError instanceof Error && loginError.name === 'AbortError'
