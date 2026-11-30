@@ -1,3 +1,18 @@
+import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
+import { isOnboardingCompleted } from '@/features/onboarding/utils/onboardingStorage';
+import { OnboardingFlowScreen } from '@/screens/onboarding/OnboardingFlowScreen';
+import { useDeepLinks } from '@/navigation/useDeepLinks';
+import { subscribeToNotificationDeepLinks } from '@/features/notifications/pushRegistration';
+import { MyLearningScreen } from '@/screens/learner/MyLearningScreen';
+import { WishlistScreen } from '@/screens/learner/WishlistScreen';
+import { ProfileScreen } from '@/screens/learner/ProfileScreen';
+import { StaffToolsScreen } from "@/screens/staff/StaffToolsScreen";
+import { AttendanceRegisterScreen } from "@/screens/staff/AttendanceRegisterScreen";
+import { AttendanceReportScreen } from "@/screens/staff/AttendanceReportScreen";
+import { GradingQueueScreen } from "@/screens/staff/GradingQueueScreen";
+import { InstructorControlsScreen } from "@/screens/staff/InstructorControlsScreen";
+import { RbacMatrixScreen } from "@/screens/staff/RbacMatrixScreen";
+import { LiveStudioScreen } from "@/screens/staff/LiveStudioScreen";
 import { ErrorBoundary } from "@/components/common";
 import { withErrorBoundary } from "@/navigation/withErrorBoundary";
 import { NotificationPreferencesScreen } from "@/features/notifications/screens/NotificationPreferencesScreen";
@@ -7,8 +22,10 @@ import { AssessmentScreen } from "@/screens/learning/AssessmentScreen";
 import { CertificateScreen as CompanyCertificateScreen } from "@/screens/learning/CertificateScreen";
 import { ResultsScreen } from "@/screens/learning/ResultsScreen";
 import { VideoPlayerScreen } from "@/screens/learning/VideoPlayerScreen";
-import { useEffect, useMemo, type ComponentType } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { Pressable, Text, View } from "react-native";
+import { AppIcon } from "@/components/common/AppIcon";
+import { BottomNavigation } from "@/navigation/BottomNavigation";
 import { signOut } from "@/api/session";
 import { AccessGate } from "@/lms/AccessGate";
 import { isAdministrator, type AccessAudience } from "@/lms/access";
@@ -16,6 +33,7 @@ import {
   AdminHomeScreen,
   AccountScreen,
 } from "@/lms/screens/AdminHomeScreen";
+import { LoginScreen } from "@/screens/auth/LoginScreen";
 import type { ScreenProps } from "@/navigation/types";
 import { LmsErrorBoundary } from "@/lms/ErrorBoundary";
 import { useLms } from "@/lms/LmsProvider";
@@ -35,7 +53,7 @@ import {
   LearnerProfileScreen,
   LmsSettingsScreen,
 } from "@/lms/screens/ProfileScreen";
-import { DarkTheme, NavigationContainer } from "@react-navigation/native";
+import { DarkTheme, DefaultTheme, NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -51,43 +69,13 @@ import { ForumHomeScreen } from "@/screens/forum/ForumHomeScreen";
 import { ForumThreadDetailScreen } from "@/screens/forum/ForumThreadDetailScreen";
 import { ModerationScreen } from "@/screens/forum/ModerationScreen";
 import { LearnerDashboardScreen } from "@/screens/learner/LearnerDashboardScreen";
-import { MyLearningScreen } from "@/screens/learner/MyLearningScreen";
-import { ProfileScreen } from "@/screens/learner/ProfileScreen";
-import { WishlistScreen } from "@/screens/learner/WishlistScreen";
-import { LoginScreen } from "@/screens/auth/LoginScreen";
 import { MyCoursesScreen } from "@/screens/learner/MyCoursesScreen";
 import { GlobalSearchScreen } from "@/screens/search/GlobalSearchScreen";
 import { palette } from "@/theme/tokens";
-import { ThemeProvider } from "@/theme/ThemeProvider";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-import { StaffToolsScreen } from "@/screens/staff/StaffToolsScreen";
-import { AttendanceRegisterScreen } from "@/screens/staff/AttendanceRegisterScreen";
-import { AttendanceReportScreen } from "@/screens/staff/AttendanceReportScreen";
-import { GradingQueueScreen } from "@/screens/staff/GradingQueueScreen";
-import { InstructorControlsScreen } from "@/screens/staff/InstructorControlsScreen";
-import { RbacMatrixScreen } from "@/screens/staff/RbacMatrixScreen";
-import { LiveStudioScreen } from "@/screens/staff/LiveStudioScreen";
-import { subscribeToNotificationDeepLinks } from "@/features/notifications/pushRegistration";
 
-const StaffToolsRoute = withErrorBoundary(StaffToolsScreen, "staff-tools");
-const AttendanceRegisterRoute = withErrorBoundary(AttendanceRegisterScreen, "attendance-register");
-const AttendanceReportRoute = withErrorBoundary(AttendanceReportScreen, "attendance-report");
-const GradingQueueRoute = withErrorBoundary(GradingQueueScreen, "grading-queue");
-const InstructorControlsRoute = withErrorBoundary(InstructorControlsScreen, "instructor-controls");
-const RbacMatrixRoute = withErrorBoundary(RbacMatrixScreen, "rbac-matrix");
-const LiveStudioRoute = withErrorBoundary(LiveStudioScreen, "live-studio");
-const navigationTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: palette.background,
-    card: palette.surface,
-    text: palette.textPrimary,
-    border: palette.border,
-    primary: palette.brand,
-  },
-};
+
 
 function protect<Name extends keyof RootStackParamList>(
   Component: ComponentType<ScreenProps<Name>>,
@@ -180,17 +168,39 @@ const ProtectedVideoPlayer = protect<"VideoPlayer">(VideoPlayerScreen, "learner"
 const ProtectedAssessment = protect<"Assessment">(AssessmentScreen, "learner");
 const ProtectedResults = protect<"Results">(ResultsScreen, "learner");
 const ProtectedCompanyCertificate = protect<"Certificate">(CompanyCertificateScreen, "learner");
-const ProtectedMyLearning = protect<"MyLearning">(MyLearningScreen, "learner");
-const ProtectedWishlist = protect<"Wishlist">(WishlistScreen, "learner");
-const ProtectedProfile = protect<"Profile">(ProfileScreen, "learner");
 
-// Real email/password form (POST /api/auth/login). After sign-in the session
-// changes and RootNavigator re-mounts on LmsHome / AdminHome by role.
+const StaffToolsRoute = withErrorBoundary(StaffToolsScreen, "StaffTools");
+const AttendanceRegisterRoute = withErrorBoundary(AttendanceRegisterScreen, "AttendanceRegister");
+const AttendanceReportRoute = withErrorBoundary(AttendanceReportScreen, "AttendanceReport");
+const GradingQueueRoute = withErrorBoundary(GradingQueueScreen, "GradingQueue");
+const InstructorControlsRoute = withErrorBoundary(InstructorControlsScreen, "InstructorControls");
+const RbacMatrixRoute = withErrorBoundary(RbacMatrixScreen, "RbacMatrix");
+const LiveStudioRoute = withErrorBoundary(LiveStudioScreen, "LiveStudio");
+const MyLearningRoute = withErrorBoundary(MyLearningScreen, "MyLearning");
+const WishlistRoute = withErrorBoundary(WishlistScreen, "Wishlist");
+const ProfileRoute = withErrorBoundary(ProfileScreen, "Profile");
+
+// Real email/password form (POST /api/auth/login). The LMS SignInScreen has no
+// form; after sign-in the session change re-mounts the navigator on
+// LmsHome / AdminHome by role.
 const LoginRoute = withErrorBoundary(LoginScreen, "sign-in");
 
 export function RootNavigator() {
   const { session, account, ready, accessStatus } = useLms();
+  const { palette: themePalette, isDark } = useTheme();
+  const baseTheme = isDark ? DarkTheme : DefaultTheme;
+  const activeNavigationTheme = { ...baseTheme, colors: { ...baseTheme.colors,
+    background: themePalette.background, card: themePalette.surface,
+    text: themePalette.textPrimary, border: themePalette.border,
+    primary: themePalette.brand, notification: themePalette.danger,
+  } };
   const admin = isAdministrator(account?.role);
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+  const { handleReady } = useDeepLinks(navigationRef);
+  const [currentRoute, setCurrentRoute] = useState<keyof RootStackParamList | null>(null);
+  const updateCurrentRoute = () => setCurrentRoute(
+    (navigationRef.getCurrentRoute()?.name as keyof RootStackParamList | undefined) ?? null,
+  );
   const roleLinking = useMemo(
     () => linkingForRole(account?.role || null, Boolean(session.token)),
     [account?.role, session.token],
@@ -199,47 +209,47 @@ export function RootNavigator() {
     return <AccessGate audience="account" onHome={() => {}} />;
   return (
     <NavigationContainer
+      ref={navigationRef}
+      onReady={() => { handleReady(); updateCurrentRoute(); }}
+      onStateChange={updateCurrentRoute}
       key={`${session.userId}:${Boolean(session.token)}:${account?.role || "guest"}`}
       linking={roleLinking}
-      theme={navigationTheme}
+      theme={activeNavigationTheme}
     >
+      <View style={{ flex: 1 }}>
       <Stack.Navigator
         initialRouteName={
           !session.token ? "SignIn" : admin ? "AdminHome" : "LmsHome"
         }
         screenOptions={({ navigation }) => ({
+          headerTitle: session.token ? () => (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+              <AppIcon name="graduation-cap" color="#C4B5FD" size={22} />
+              <Text style={{ color: palette.textPrimary, fontSize: 19, fontWeight: '800', letterSpacing: -0.4 }}>ThinkZai</Text>
+            </View>
+          ) : undefined,
           headerRight: session.token
             ? () => (
                 <View style={{ flexDirection: "row", gap: 4 }}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Open my workspace"
+                    accessibilityLabel="Notification preferences"
                     style={{
                       padding: 8,
                       minHeight: 44,
                       justifyContent: "center",
                     }}
-                    onPress={() =>
-                      admin
-                        ? navigation.navigate("AdminHome")
-                        : navigation.navigate("LmsHome")
-                    }
+                    onPress={() => navigation.navigate("NotificationPreferences")}
                   >
-                    <Text style={{ color: palette.textPrimary }}>Home</Text>
+                    <AppIcon name="bell" color={palette.textSecondary} size={20} />
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Sign out"
-                    style={{
-                      padding: 8,
-                      minHeight: 44,
-                      justifyContent: "center",
-                    }}
-                    onPress={() => void signOut()}
+                    style={{ minHeight: 44, padding: 8, justifyContent: "center" }}
+                    onPress={() => { void signOut().catch(() => {}); }}
                   >
-                    <Text style={{ color: palette.textSecondary }}>
-                      Sign out
-                    </Text>
+                    <Text style={{ color: palette.textSecondary }}>Sign out</Text>
                   </Pressable>
                 </View>
               )
@@ -370,17 +380,7 @@ export function RootNavigator() {
           name="Checkout"
           options={{ title: "Checkout" }}
         />
-        <Stack.Screen component={StaffToolsRoute} name="StaffTools" options={{ title: 'Teaching tools' }} />
-        <Stack.Screen component={LiveStudioRoute} name="LiveStudio" options={{ title: 'Live Studio' }} />
-        <Stack.Screen component={AttendanceRegisterRoute} name="AttendanceRegister" options={{ title: 'Attendance register' }} />
-        <Stack.Screen component={AttendanceReportRoute} name="AttendanceReport" options={{ title: 'Attendance report' }} />
-        <Stack.Screen component={GradingQueueRoute} name="GradingQueue" options={{ title: 'Grading queue' }} />
-        <Stack.Screen component={InstructorControlsRoute} name="InstructorControls" options={{ title: 'Instructor controls' }} />
-        <Stack.Screen component={RbacMatrixRoute} name="RbacMatrix" options={{ title: 'Role permissions' }} />
         <Stack.Screen name="Login" component={LoginRoute} options={{ title: "Sign in" }} />
-        <Stack.Screen name="MyLearning" component={ProtectedMyLearning} options={{ title: "My Learning" }} />
-        <Stack.Screen name="Wishlist" component={ProtectedWishlist} options={{ title: "Wishlist" }} />
-        <Stack.Screen name="Profile" component={ProtectedProfile} options={{ title: "Profile" }} />
         <Stack.Screen name="PaymentSuccess" component={ProtectedPaymentSuccess} options={{ title: "Payment Successful" }} />
         <Stack.Screen name="PaymentFailed" component={ProtectedPaymentFailed} options={{ title: "Payment Failed" }} />
         <Stack.Screen name="NotificationPreferences" component={ProtectedNotificationPreferences} options={{ title: "Notification Preferences" }} />
@@ -388,31 +388,57 @@ export function RootNavigator() {
         <Stack.Screen name="Assessment" component={ProtectedAssessment} options={{ title: "Assessment" }} />
         <Stack.Screen name="Results" component={ProtectedResults} options={{ title: "Results" }} />
         <Stack.Screen name="Certificate" component={ProtectedCompanyCertificate} options={{ title: "Certificate" }} />
+        <Stack.Screen name="StaffTools" component={StaffToolsRoute} />
+        <Stack.Screen name="AttendanceRegister" component={AttendanceRegisterRoute} />
+        <Stack.Screen name="AttendanceReport" component={AttendanceReportRoute} />
+        <Stack.Screen name="GradingQueue" component={GradingQueueRoute} />
+        <Stack.Screen name="InstructorControls" component={InstructorControlsRoute} />
+        <Stack.Screen name="RbacMatrix" component={RbacMatrixRoute} />
+        <Stack.Screen name="LiveStudio" component={LiveStudioRoute} />
+        <Stack.Screen name="MyLearning" component={MyLearningRoute} />
+        <Stack.Screen name="Wishlist" component={WishlistRoute} />
+        <Stack.Screen name="Profile" component={ProfileRoute} />
       </Stack.Navigator>
+      </View>
+      {session.token ? <BottomNavigation admin={admin}
+        route={currentRoute ?? (admin ? 'AdminHome' : 'LmsHome')}
+        onNavigate={(destination) => { if (navigationRef.isReady()) navigationRef.navigate(destination); }} /> : null}
     </NavigationContainer>
   );
 }
 
+function ThemedStatusBar() {
+  const { isDark } = useTheme();
+  return <StatusBar style={isDark ? 'light' : 'dark'} />;
+}
 export function App() {
-  // Foreground notifications display through Expo; notification taps reuse the
-  // app's established deep-link paths.
+  const [checking, setChecking] = useState(true);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  useEffect(() => {
+    let active = true;
+    isOnboardingCompleted().then(completed => {
+      if (active) setShowOnboarding(!completed);
+    }).catch(() => { if (active) setShowOnboarding(true); })
+      .finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => subscribeToNotificationDeepLinks(), []);
+  if (checking) return null;
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
+    <ThemeProvider>
+      <SafeAreaProvider>
         <ApiClientProvider>
-          <StatusBar style="light" />
+          <ThemedStatusBar />
           <ErrorBoundary context="root">
             <LmsProvider>
               <LmsErrorBoundary>
-                <RootNavigator />
+                {showOnboarding ? <OnboardingFlowScreen onFinish={() => setShowOnboarding(false)} /> : <RootNavigator />}
               </LmsErrorBoundary>
             </LmsProvider>
           </ErrorBoundary>
         </ApiClientProvider>
-      </ThemeProvider>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </ThemeProvider>
   );
 }
-
 export default App;

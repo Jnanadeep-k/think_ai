@@ -16,5 +16,11 @@ export default defineConfig(({ mode }) => {
         "/socket.io": { target: backend, changeOrigin: true, ws: true },
       },
     },
+    test: {
+      environment: "jsdom",
+      globals: true,
+      include: ["src/tests/**/*.test.{js,jsx}"],
+      setupFiles: ["./src/tests/setup.js"],
+    },
   };
 });
