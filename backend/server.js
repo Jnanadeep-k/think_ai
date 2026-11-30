@@ -23,6 +23,8 @@ const HOST = process.env.HOST || "0.0.0.0";
 const since = () => `${Date.now() - bootState.startedAt}ms`;
 const step = (message) => console.log(`[boot +${since()}] ${message}`);
 const yieldToEventLoop = () => new Promise((resolve) => setImmediate(resolve));
+// Warm-up steps that block the event loop longer than this are logged.
+const SLOW_STEP_MS = Number(process.env.BOOT_SLOW_STEP_MS) || 250;
 
 // ------------------------------------------------------------
 // Boot handler: serves health checks while the app is loading.
@@ -50,27 +52,31 @@ let requestHandler = bootHandler;
 const httpServer = http.createServer((req, res) => requestHandler(req, res));
 
 // ------------------------------------------------------------
-// Progressive warm-up list: heavy packages first, then every route
-// module. Requiring them one per event-loop tick keeps each blocking
-// slice short; require('./app') then finds them already cached.
+// Progressive warm-up list: heavy packages first, then exactly the
+// local modules app.js requires (parsed from its source, so the list
+// cannot drift; unused route files are never loaded). Requiring them
+// one per event-loop tick keeps each blocking slice short, and
+// require('./app') then finds them already cached.
 // ------------------------------------------------------------
 function warmupModules() {
     const packages = [
         "express", "cors", "morgan", "swagger-ui-express", "zod", "jsonwebtoken",
         "bcryptjs", "express-rate-limit", "@sendgrid/mail", "pg", "@prisma/client",
-        "./config/database", "./config/db",
+        "./config/database",
     ];
-    const routeDirs = ["routes", "src/routes"];
-    const routes = routeDirs.flatMap((dir) => {
-        try {
-            return fs.readdirSync(path.join(__dirname, dir))
-                .filter((f) => f.endsWith(".js"))
-                .map((f) => `./${dir}/${f}`);
-        } catch {
-            return [];
-        }
-    });
-    return [...packages, ...routes, "./lms"];
+    // Required by app.js only under a condition (e.g. Google OAuth configured):
+    // warming them unconditionally would load packages app.js deliberately skips.
+    const conditional = new Set(["./config/passport"]);
+    let local = [];
+    try {
+        const source = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
+        local = [...source.matchAll(/require\(\s*["'](\.\/[^"']+)["']\s*\)/g)]
+            .map((m) => m[1])
+            .filter((id) => !conditional.has(id));
+    } catch {
+        // fall back to loading app.js directly
+    }
+    return [...new Set([...packages, ...local])];
 }
 
 async function loadApplication() {
@@ -78,17 +84,23 @@ async function loadApplication() {
     const modules = warmupModules();
     step(`warming ${modules.length} modules`);
     for (const id of modules) {
+        const t0 = Date.now();
         try {
             require(id);
         } catch {
             // A broken module is reported by require('./app') below with its
             // real stack; warm-up itself must never abort startup.
         }
+        const blockedMs = Date.now() - t0;
+        if (blockedMs > SLOW_STEP_MS) step(`slow module ${id} blocked ${blockedMs}ms`);
         await yieldToEventLoop();
     }
 
     step("loading app.js");
+    const t0 = Date.now();
     const app = require("./app");
+    const appMs = Date.now() - t0;
+    if (appMs > SLOW_STEP_MS) step(`app.js blocked ${appMs}ms`);
     requestHandler = app;
     bootState.set("app", "ready");
     step("app ready: all /api routes are now served");
@@ -113,6 +125,9 @@ function initSockets(app) {
     step("initializing src/live/liveSocket");
     require("./src/live/liveSocket")(io);
     step("src/live/liveSocket ready");
+
+    require("./sockets/copilotSocket")(io);
+    step("copilot socket namespace ready (/copilot)");
 
     bootState.set("sockets", "ready");
 }

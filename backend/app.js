@@ -280,6 +280,9 @@ app.use("/api/demo", demoRoutes);
 // Voice (speech-to-text) proxy. Provider keys stay server-side.
 app.use("/api/voice", require("./routes/voiceRoutes"));
 
+// Thinkz Copilot (TC-003): chat (SSE), hint, generate. RBAC: copilot:access.
+app.use("/api/copilot", require("./routes/copilotRoutes"));
+
 // ============================================================
 // STATIC CERTIFICATE FILES
 // ============================================================

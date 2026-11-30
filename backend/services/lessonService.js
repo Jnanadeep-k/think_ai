@@ -1,6 +1,10 @@
 const repository =
     require("../repositories/lessonRepository");
 
+// Copilot caches lesson context; drop it as soon as a lesson changes.
+const { invalidateLesson } =
+    require("./copilot/contextService");
+
 
 /*
  * Validate positive integer
@@ -337,10 +341,14 @@ const updateLesson = async (
     }
 
 
-    return await repository.updateLesson(
+    const updated = await repository.updateLesson(
         lessonId,
         updateData
     );
+
+    invalidateLesson(lessonId);
+
+    return updated;
 };
 
 
@@ -355,9 +363,13 @@ const deleteLesson = async (id) => {
             "Lesson ID"
         );
 
-    return await repository.deleteLesson(
+    const deleted = await repository.deleteLesson(
         lessonId
     );
+
+    invalidateLesson(lessonId);
+
+    return deleted;
 };
 
 
