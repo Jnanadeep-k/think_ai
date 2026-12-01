@@ -111,6 +111,7 @@ router.post(
     validateCourseCreate,
     createCourse
 );
+router.post("/", authenticateToken, authorizeRoles("Admin"), validateCourseCreate, createCourse);
 
 /**
  * @swagger

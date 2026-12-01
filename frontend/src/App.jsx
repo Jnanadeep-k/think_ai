@@ -10,6 +10,8 @@ import ForgotPasswordPage from "./pages/auth/ForgotPasswordPage";
 import ResetPasswordPage from "./pages/auth/ResetPasswordPage";
 import LandingPage from "./pages/public/Landingpage";
 
+import LearnerRoutes from "./routes/LearnerRoutes";
+import { ThemeProvider } from "./components/ThemeContext";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import LearnerRoutes from "./routes/LearnerRoutes";
 import AdminRoutes from "./routes/AdminRoutes";
@@ -185,6 +187,47 @@ function App() {
         />
       </Routes>
     </ThemeProvider>
+              <AppRoutes />
+            </>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Learner */}
+      <Route
+        path="/learner/*"
+        element={
+          <ProtectedRoute allowedRoles={["Learner"]}>
+            <ThemeProvider>
+              <LearnerRoutes />
+            </ThemeProvider>
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Instructor */}
+      <Route
+        path="/instructor/*"
+        element={
+          <ProtectedRoute allowedRoles={["Instructor"]}>
+            <RolePlaceholder label="Instructor" />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* TA */}
+      <Route
+        path="/ta/*"
+        element={
+          <ProtectedRoute allowedRoles={["Ta"]}>
+            <RolePlaceholder label="TA" />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Fallback */}
+      <Route path="*" element={<Navigate to="/login" replace />} />
+    </Routes>
   );
 }
 
