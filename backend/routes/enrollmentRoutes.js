@@ -17,10 +17,11 @@ const {
 } = require("../controllers/enrollmentController");
 
 const {
-    validateEnrollmentCreate,
-    validateEnrollmentUpdate,
-    validateEnrollmentId
-} = require("../validations/enrollmentValidation");
+    createSession,
+    getSessionById,
+    updateSession,
+    deleteSession
+} = require("../controllers/sessionController");
 
 /**
  * @swagger
