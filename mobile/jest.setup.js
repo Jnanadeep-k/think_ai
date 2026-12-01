@@ -4,6 +4,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
 );
 
+// React Native >= 0.76 moved NativeAnimatedHelper under src/private.
+jest.mock('react-native/src/private/animated/NativeAnimatedHelper');
 
 jest.mock('expo-secure-store', () => {
   const values = new Map();

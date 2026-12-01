@@ -1,5 +1,6 @@
 const { broadcastSessionStarted, broadcastSessionEnded } = require("../services/liveSessionNotificationService");
 const NodeCache = require("node-cache");
+const jwt = require("jsonwebtoken");
 const sessionCache = new NodeCache({ stdTTL: 300});
 
 // Local mock data store (No database)
@@ -258,8 +259,16 @@ const getJoinToken = async (req, res) => {
             });
         }
 
-        // Generate a time-limited token payload block for room verification (1 hour expiry)
-        // Uses a fallback token generation pattern matching your auth token controller setup
+        // Jitsi room tokens use their own secret, never the user-auth secret.
+        const jitsiSecret = process.env.JITSI_JWT_SECRET;
+        if (!jitsiSecret) {
+            return res.status(503).json({
+                success: false,
+                error: "Live session tokens are not configured (JITSI_JWT_SECRET missing)."
+            });
+        }
+
+        // Time-limited (1 hour) room verification token
         const jitsiToken = jwt.sign(
             {
                 context: {
@@ -274,7 +283,7 @@ const getJoinToken = async (req, res) => {
                 iss: "think_ai",
                 room: session.roomName
             },
-            process.env.JWT_SECRET || 'fallback_secret',
+            jitsiSecret,
             { expiresIn: '1h' }
         );
 

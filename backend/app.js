@@ -4,7 +4,9 @@ const morgan = require("morgan");
 const path = require("path");
 
 const swaggerUi = require("swagger-ui-express");
-const swaggerJsdoc = require("swagger-jsdoc");
+const bootState = require("./config/bootState");
+// swagger-jsdoc is loaded lazily on the first /api-docs request (TC-001):
+// importing it and scanning every route file cost ~1.5s+ of startup.
 
 // ============================================================
 // ROUTES
@@ -50,10 +52,14 @@ const studioRoutes = require("./src/routes/studioRoutes");
 // SESSION / PASSPORT
 // ============================================================
 
-const session = require("express-session");
-const passport = require("passport");
-
-require("./config/passport");
+// Google OAuth via passport is opt-in: it is only loaded when its
+// credentials and a real session secret are configured. Without them
+// the strategy constructor throws, so it must not load unconditionally.
+const googleOAuthEnabled = Boolean(
+    process.env.GOOGLE_CLIENT_ID &&
+    process.env.GOOGLE_CLIENT_SECRET &&
+    process.env.SESSION_SECRET
+);
 
 // ============================================================
 // DATABASE CONFIG
@@ -75,7 +81,14 @@ app.use(cors({origin: '*'}));
 
 app.use(
     express.json({
-        limit: "1mb"
+        limit: "1mb",
+        // Payment webhook signatures are computed over the exact raw bytes,
+        // so keep them for webhook routes only.
+        verify: (req, res, buf) => {
+            if (req.originalUrl.includes("/payments/webhooks/")) {
+                req.rawBody = Buffer.from(buf);
+            }
+        }
     })
 );
 
@@ -94,21 +107,22 @@ app.use(morgan("dev", {
 // SESSION
 // ============================================================
 
-app.use(
-    session({
-        secret:
-            process.env.SESSION_SECRET ||
-            "your_secret_fallback",
+if (googleOAuthEnabled) {
+    const session = require("express-session");
+    const passport = require("passport");
+    require("./config/passport");
 
-        resave: false,
+    app.use(
+        session({
+            secret: process.env.SESSION_SECRET,
+            resave: false,
+            saveUninitialized: false
+        })
+    );
 
-        saveUninitialized: false
-    })
-);
-
-app.use(passport.initialize());
-
-app.use(passport.session());
+    app.use(passport.initialize());
+    app.use(passport.session());
+}
 
 // ============================================================
 // SWAGGER
@@ -151,17 +165,33 @@ const swaggerOptions = {
     ]
 };
 
-const swaggerSpec = swaggerJsdoc(swaggerOptions);
-const patanSpec = require('./lms/openapi.json');
-Object.assign(swaggerSpec.paths, patanSpec.paths);
-swaggerSpec.components.schemas = {...swaggerSpec.components.schemas, ...patanSpec.components.schemas};
-swaggerSpec.servers = [{url:'/'}];
+let swaggerSpecCache = null;
 
+/** Builds (once) the merged OpenAPI spec: JSDoc from routes/*.js + LMS spec. */
+function buildSwaggerSpec() {
+    if (swaggerSpecCache) return swaggerSpecCache;
+    const swaggerJsdoc = require("swagger-jsdoc");
+    const spec = swaggerJsdoc(swaggerOptions);
+    const patanSpec = require('./lms/openapi.json');
+    Object.assign(spec.paths, patanSpec.paths);
+    spec.components.schemas = {...spec.components.schemas, ...patanSpec.components.schemas};
+    spec.servers = [{url:'/'}];
+    swaggerSpecCache = spec;
+    return spec;
+}
+
+let swaggerUiHandler = null;
 app.use(
     "/api-docs",
     swaggerUi.serve,
-    swaggerUi.setup(swaggerSpec)
+    (req, res, next) => {
+        if (!swaggerUiHandler) swaggerUiHandler = swaggerUi.setup(buildSwaggerSpec());
+        return swaggerUiHandler(req, res, next);
+    }
 );
+
+// Raw OpenAPI JSON (used by tooling and the TC-018 documentation check).
+app.get("/api/openapi.json", (req, res) => res.json(buildSwaggerSpec()));
 
 // ============================================================
 // HEALTH CHECK
@@ -181,12 +211,16 @@ app.get("/health", (req, res) => {
     });
 });
 
+// Same payload server.js serves while starting; "healthy" once the app is up.
+// When the app is used without server.js (tests), the boot steps never run,
+// so the app itself counts as ready.
 app.get("/api/health", (req, res) => {
-    return res.status(200).json({
-        status: "healthy",
-        service: "think-ai-backend",
-        timestamp: new Date().toISOString()
-    });
+    const body = bootState.health();
+    if (body.services.http === "pending") {
+        body.status = "healthy";
+        body.ready = true;
+    }
+    return res.status(body.status === "error" ? 503 : 200).json(body);
 });
 
 // ============================================================
@@ -218,6 +252,10 @@ app.use("/api/lesson-progress", lessonProgressRoutes);
 
 app.use("/api/certificates", certificateRoutes);
 
+// NOTE: routes/certificateTemplateRoutes.js is intentionally NOT mounted: the
+// Prisma schema has no CertificateTemplate model, so every call would 500.
+// Mount it at /api/certificate-templates once that model + migration exist.
+
 app.use("/api/assessments", assessmentRoutes);
 
 app.use("/api/attendance", attendanceRoutes);
@@ -238,6 +276,12 @@ app.use("/api/analytics", analyticsRoutes);
 app.use("/api/notifications", notificationPreferenceRoutes);
 
 app.use("/api/demo", demoRoutes);
+
+// Voice (speech-to-text) proxy. Provider keys stay server-side.
+app.use("/api/voice", require("./routes/voiceRoutes"));
+
+// Thinkz Copilot (TC-003): chat (SSE), hint, generate. RBAC: copilot:access.
+app.use("/api/copilot", require("./routes/copilotRoutes"));
 
 // ============================================================
 // STATIC CERTIFICATE FILES

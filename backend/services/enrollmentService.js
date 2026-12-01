@@ -64,7 +64,17 @@ const validateEnrollmentStatus = (status) => {
  * ----------------------------------------------------
  */
 
-const getAllEnrollments = async () => {
+/**
+ * @param {{ studentEmail?: string }} [scope] restrict to one student's
+ *        enrollments (case-insensitive email match); omit for all.
+ *        Learners are always scoped by the controller.
+ */
+const getAllEnrollments = async (scope = {}) => {
+    if (scope.studentEmail) {
+        return repository.getAllEnrollments({
+            studentEmail: { equals: scope.studentEmail, mode: "insensitive" }
+        });
+    }
     return repository.getAllEnrollments();
 };
 

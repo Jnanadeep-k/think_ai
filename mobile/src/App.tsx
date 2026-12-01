@@ -32,8 +32,8 @@ import { isAdministrator, type AccessAudience } from "@/lms/access";
 import {
   AdminHomeScreen,
   AccountScreen,
-  SignInScreen,
 } from "@/lms/screens/AdminHomeScreen";
+import { LoginScreen } from "@/screens/auth/LoginScreen";
 import type { ScreenProps } from "@/navigation/types";
 import { LmsErrorBoundary } from "@/lms/ErrorBoundary";
 import { useLms } from "@/lms/LmsProvider";
@@ -180,6 +180,11 @@ const MyLearningRoute = withErrorBoundary(MyLearningScreen, "MyLearning");
 const WishlistRoute = withErrorBoundary(WishlistScreen, "Wishlist");
 const ProfileRoute = withErrorBoundary(ProfileScreen, "Profile");
 
+// Real email/password form (POST /api/auth/login). The LMS SignInScreen has no
+// form; after sign-in the session change re-mounts the navigator on
+// LmsHome / AdminHome by role.
+const LoginRoute = withErrorBoundary(LoginScreen, "sign-in");
+
 export function RootNavigator() {
   const { session, account, ready, accessStatus } = useLms();
   const { palette: themePalette, isDark } = useTheme();
@@ -257,7 +262,7 @@ export function RootNavigator() {
       >
         <Stack.Screen
           name="SignIn"
-          component={SignInScreen}
+          component={LoginRoute}
           options={{ title: "Sign in" }}
         />
         <Stack.Screen
@@ -375,7 +380,7 @@ export function RootNavigator() {
           name="Checkout"
           options={{ title: "Checkout" }}
         />
-        <Stack.Screen name="Login" component={SignInScreen} options={{ title: "Sign in" }} />
+        <Stack.Screen name="Login" component={LoginRoute} options={{ title: "Sign in" }} />
         <Stack.Screen name="PaymentSuccess" component={ProtectedPaymentSuccess} options={{ title: "Payment Successful" }} />
         <Stack.Screen name="PaymentFailed" component={ProtectedPaymentFailed} options={{ title: "Payment Failed" }} />
         <Stack.Screen name="NotificationPreferences" component={ProtectedNotificationPreferences} options={{ title: "Notification Preferences" }} />
