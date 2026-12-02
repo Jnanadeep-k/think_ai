@@ -16,12 +16,6 @@ const {
     deleteEnrollment
 } = require("../controllers/enrollmentController");
 
-const {
-    validateEnrollmentCreate,
-    validateEnrollmentUpdate,
-    validateEnrollmentId
-} = require("../validations/enrollmentValidation");
-
 /**
  * @swagger
  * tags:
