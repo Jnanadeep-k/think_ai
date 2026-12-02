@@ -94,6 +94,10 @@ const notificationSlice = createSlice({
         title: action.payload.title || 'Notification',
         message: action.payload.message,
         type: action.payload.type || 'success',
+        ...(action.payload.link && {
+          link: action.payload.link,
+          linkLabel: action.payload.linkLabel,
+        }),
       };
       state.activeToasts.push(newToast);
     },
