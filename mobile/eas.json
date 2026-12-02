@@ -40,6 +40,18 @@
         "EXPO_PUBLIC_READ_API": "handover",
         "LOCAL_USB_TEST": "0"
       }
+    },
+    "copilot-preview": {
+      "extends": "preview",
+      "android": {
+        "buildType": "apk",
+        "image": "sdk-51"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://40.192.27.248/api",
+        "EXPO_PUBLIC_COPILOT_ENABLED": "true",
+        "LOCAL_USB_TEST": "0"
+      }
     }
   },
   "submit": {
