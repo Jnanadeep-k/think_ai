@@ -1,22 +1,26 @@
 /*
- * Socket.IO namespace "/copilot" (TC-004): real-time copilot token delivery.
+ * Socket.IO namespace "/copilot" (J-03): real-time copilot token delivery.
+ * Full event schema: deliverables/copilot-websocket-events.md
  *
  * Connect:  io(`${API}/copilot`, { auth: { token: "<JWT>" } })
- *           Rejected with "AUTH_REQUIRED" / "PERMISSION_DENIED" errors.
+ *           Rejected with connect_error data { status: 401, code: "AUTH_REQUIRED" }
+ *           or { status: 403, code: "PERMISSION_DENIED" }.
  *
  * Client -> server
  *   "copilot:ask"    { question, contextType, lessonId?, sessionId? }, ack?
  *                    ack({ ok: true, sessionId }) or ack({ ok: false, code, message })
  *   "copilot:resume" { sessionId, lastSeq }, ack?
- *                    replays every token after lastSeq, then continues live
+ *                    replays the buffered tokens after lastSeq (last 50 kept),
+ *                    then continues live
  *
  * Server -> client
- *   "copilot:stream" { sessionId, token, isComplete, seq }
- *                    final event has isComplete: true, token "" and
+ *   "copilot:stream" { sessionId, token, isComplete, latencyMs, seq }
+ *                    latencyMs = ms since the question was received.
+ *                    Final event has isComplete: true, token "" and
  *                    { tokenCount, latencyMs, firstTokenLatencyMs }
  *   "copilot:error"  { sessionId, code, message }
  *
- * RBAC and rate limits are the same as the HTTP API (shared limiter).
+ * RBAC and rate limits (free 20/min, premium 100/min) are shared with the HTTP API.
  */
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
@@ -27,7 +31,7 @@ const { TOKEN_ALGORITHM, getTokenSecret } = require("../config/authConfig");
 const { hasPermission } = require("../services/permissionService");
 const copilot = require("../services/copilot/copilotService");
 const { CopilotError } = require("../services/copilot/llmClient");
-const { limiters } = require("../services/copilot/rateLimiter");
+const { chatLimiterFor } = require("../services/copilot/rateLimiter");
 const sessionStore = require("../services/copilot/sessionStore");
 
 const askSchema = z.object({
@@ -43,9 +47,11 @@ const resumeSchema = z.object({
 
 const room = (sessionId) => `copilot:${sessionId}`;
 
+const STATUS = { AUTH_REQUIRED: 401, PERMISSION_DENIED: 403 };
+
 function connectionError(code, message) {
     const error = new Error(message);
-    error.data = { code, message };
+    error.data = { status: STATUS[code] || 400, code, message };
     return error;
 }
 
@@ -91,7 +97,7 @@ async function handleAsk(nsp, socket, payload, ack) {
     if (!hasPermission(user.role, "copilot:access")) {
         return emitError(socket, parsed.data.sessionId, "PERMISSION_DENIED", 'Your role does not have the "copilot:access" permission.', ack);
     }
-    const limit = limiters.chat.hit(`user:${user.id}`);
+    const limit = chatLimiterFor(user).hit(`user:${user.id}`);
     if (!limit.allowed) {
         return emitError(socket, parsed.data.sessionId, "RATE_LIMITED", `Too many copilot requests. Retry in ${Math.ceil(limit.retryAfterMs / 1000)}s.`, ack);
     }
@@ -101,6 +107,7 @@ async function handleAsk(nsp, socket, payload, ack) {
         return emitError(socket, sessionId, "SESSION_BUSY", "An answer is already streaming for this session.", ack);
     }
 
+    const started = Date.now();
     sessionStore.start(sessionId, user.id);
     socket.join(room(sessionId));
     if (typeof ack === "function") ack({ ok: true, sessionId });
@@ -112,8 +119,9 @@ async function handleAsk(nsp, socket, payload, ack) {
             onToken: (token) => {
                 // The session can be evicted mid-stream (expiry / size cap);
                 // keep streaming live, replay is just no longer possible.
-                const chunk = sessionStore.append(sessionId, token);
-                nsp.to(room(sessionId)).emit("copilot:stream", { sessionId, token, isComplete: false, seq: chunk ? chunk.seq : null });
+                const latencyMs = Date.now() - started;
+                const chunk = sessionStore.append(sessionId, token, latencyMs);
+                nsp.to(room(sessionId)).emit("copilot:stream", { sessionId, token, isComplete: false, latencyMs, seq: chunk ? chunk.seq : null });
             },
         });
         const summary = {
@@ -142,12 +150,12 @@ function handleResume(socket, payload, ack) {
     // Join first, then replay synchronously: no live token can slip between.
     socket.join(room(sessionId));
     for (const chunk of backlog.chunks) {
-        socket.emit("copilot:stream", { sessionId, token: chunk.token, isComplete: false, seq: chunk.seq });
+        socket.emit("copilot:stream", { sessionId, token: chunk.token, isComplete: false, latencyMs: chunk.latencyMs, seq: chunk.seq, replayed: true });
     }
     if (backlog.complete && backlog.summary) {
         socket.emit("copilot:stream", { sessionId, token: "", isComplete: true, seq: backlog.total + 1, ...backlog.summary });
     }
-    if (typeof ack === "function") ack({ ok: true, sessionId, replayed: backlog.chunks.length, complete: backlog.complete });
+    if (typeof ack === "function") ack({ ok: true, sessionId, replayed: backlog.chunks.length, dropped: backlog.dropped, complete: backlog.complete });
 }
 
 function initCopilotSocket(io) {

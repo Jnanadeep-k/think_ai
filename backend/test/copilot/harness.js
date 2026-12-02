@@ -14,8 +14,13 @@ const jwt = require("jsonwebtoken");
 process.env.ACCESS_TOKEN_SECRET = "copilot-test-secret";
 process.env.OPENAI_API_KEY = "sk-test-not-a-real-key-copilot";
 process.env.COPILOT_CHAT_LIMIT = process.env.COPILOT_CHAT_LIMIT || "6";
+process.env.COPILOT_CHAT_PREMIUM_LIMIT = process.env.COPILOT_CHAT_PREMIUM_LIMIT || "9";
 process.env.COPILOT_HINT_LIMIT = process.env.COPILOT_HINT_LIMIT || "2";
 process.env.COPILOT_GENERATE_LIMIT = process.env.COPILOT_GENERATE_LIMIT || "3";
+process.env.COPILOT_AI_LOG_STDOUT = "false";
+delete process.env.COPILOT_PROVIDER;
+delete process.env.COPILOT_PREMIUM_EMAILS;
+delete process.env.COPILOT_PREMIUM_ROLES;
 delete process.env.COPILOT_SECRET_ID;
 delete process.env.ALLOW_DEMO_AUTH;
 

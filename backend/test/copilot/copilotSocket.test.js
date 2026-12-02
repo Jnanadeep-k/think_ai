@@ -18,12 +18,13 @@ const { limiters } = require("../../services/copilot/rateLimiter");
 let fakeServer;
 let httpServer;
 let url;
+let copilotNsp;
 const clients = [];
 
 test.before(async () => {
     fakeServer = await h.startFakeOpenAI();
     httpServer = http.createServer();
-    initCopilotSocket(new Server(httpServer));
+    copilotNsp = initCopilotSocket(new Server(httpServer));
     await new Promise((r) => httpServer.listen(0, "127.0.0.1", r));
     url = `http://127.0.0.1:${httpServer.address().port}/copilot`;
 });
@@ -80,6 +81,7 @@ const ask = (socket, payload) => new Promise((resolve) => socket.emit("copilot:a
 test("connect without a token is rejected with AUTH_REQUIRED", async () => {
     const err = await connectError(client(null));
     assert.equal(err.data.code, "AUTH_REQUIRED");
+    assert.equal(err.data.status, 401);
 });
 
 test("connect with an invalid token is rejected", async () => {
@@ -91,6 +93,7 @@ test("connect with an invalid token is rejected", async () => {
 test("role without copilot:access is rejected with PERMISSION_DENIED", async () => {
     const err = await connectError(client(6));
     assert.equal(err.data.code, "PERMISSION_DENIED");
+    assert.equal(err.data.status, 403);
 });
 
 // ---------------------------------------------------------------- streaming
@@ -105,7 +108,8 @@ test("copilot:ask streams copilot:stream {sessionId, token, isComplete} in order
     assert.deepEqual(tokens.map((e) => e.token), ["Hel", "lo", " world"]);
     assert.deepEqual(tokens.map((e) => e.seq), [1, 2, 3]);
     for (const e of tokens) {
-        assert.deepEqual(Object.keys(e).sort(), ["isComplete", "seq", "sessionId", "token"]);
+        assert.deepEqual(Object.keys(e).sort(), ["isComplete", "latencyMs", "seq", "sessionId", "token"]);
+        assert.equal(typeof e.latencyMs, "number");
         assert.equal(e.sessionId, "sock-1");
         assert.equal(e.isComplete, false);
     }
@@ -242,4 +246,141 @@ test("provider failure -> copilot:error with a safe code", async () => {
     } finally {
         console.error = original;
     }
+});
+
+// ---------------------------------------------------------------- J-06
+test("payload schema: every copilot:stream event matches {sessionId, token, isComplete, latencyMs, seq}", async () => {
+    h.fake.delayMs = 5;
+    const socket = await connected(client(2));
+    const done = collect(socket);
+    await ask(socket, { question: "q", contextType: "general", sessionId: "schema-1" });
+    const events = await done;
+    let previous = -1;
+    for (const e of events) {
+        assert.equal(typeof e.sessionId, "string");
+        assert.equal(typeof e.token, "string");
+        assert.equal(typeof e.isComplete, "boolean");
+        assert.equal(typeof e.latencyMs, "number");
+        assert.ok(Number.isInteger(e.seq) && e.seq > 0);
+        assert.ok(e.latencyMs >= previous, "latency never goes backwards");
+        previous = e.latencyMs;
+    }
+    assert.deepEqual(events.map((e) => e.isComplete), [false, false, false, true]);
+    assert.equal(events.filter((e) => e.isComplete).length, 1, "exactly one isComplete event");
+});
+
+test("buffer limit: only the last 50 tokens are kept; resume reports what was dropped", async () => {
+    h.fake.tokens = Array.from({ length: 80 }, (_, i) => `${i},`);
+    const socket = await connected(client(2));
+    const done = collect(socket);
+    await ask(socket, { question: "q", contextType: "general", sessionId: "buf-1" });
+    await done;
+    assert.equal(sessionStore.BUFFER_SIZE, 50);
+    assert.equal(sessionStore.get("buf-1", 2).chunks.length, 50);
+
+    const late = await connected(client(2));
+    const replay = collect(late);
+    const ack = await new Promise((r) => late.emit("copilot:resume", { sessionId: "buf-1", lastSeq: 0 }, r));
+    assert.deepEqual({ replayed: ack.replayed, dropped: ack.dropped, complete: ack.complete }, { replayed: 50, dropped: 30, complete: true });
+    const events = await replay;
+    const tokens = events.filter((e) => !e.isComplete);
+    assert.equal(tokens.length, 50);
+    assert.equal(tokens[0].seq, 31);
+    assert.equal(tokens[0].token, "30,");
+    assert.ok(tokens.every((e) => e.replayed === true));
+    assert.equal(events.at(-1).seq, 81);
+});
+
+test("throughput: 100 tokens are delivered in under one second (>= 100 tokens/sec)", async () => {
+    h.fake.tokens = Array.from({ length: 100 }, (_, i) => `w${i} `);
+    const socket = await connected(client(2));
+    const done = collect(socket);
+    const started = Date.now();
+    await ask(socket, { question: "q", contextType: "general", sessionId: "rate-1" });
+    const events = await done;
+    const elapsed = Date.now() - started;
+    assert.equal(events.filter((e) => !e.isComplete).length, 100);
+    assert.ok(elapsed < 1000, `100 tokens took ${elapsed} ms`);
+    assert.deepEqual(events.filter((e) => !e.isComplete).map((e) => e.seq), Array.from({ length: 100 }, (_, i) => i + 1));
+});
+
+test("session isolation: two users streaming at once only receive their own tokens", async () => {
+    h.fake.delayMs = 10;
+    const a = await connected(client(2));
+    const b = await connected(client(5));
+    const doneA = collect(a);
+    const doneB = collect(b);
+    await Promise.all([
+        ask(a, { question: "qa", contextType: "general", sessionId: "iso-a" }),
+        ask(b, { question: "qb", contextType: "general", sessionId: "iso-b" }),
+    ]);
+    const [eventsA, eventsB] = await Promise.all([doneA, doneB]);
+    assert.ok(eventsA.every((e) => e.sessionId === "iso-a"));
+    assert.ok(eventsB.every((e) => e.sessionId === "iso-b"));
+    assert.equal(eventsA.length, 4);
+    assert.equal(eventsB.length, 4);
+});
+
+test("disconnect cleanup: a dropped client leaves the room; the answer still finishes and is buffered", async () => {
+    h.fake.tokens = ["A", "B", "C", "D"];
+    h.fake.delayMs = 30;
+    const socket = await connected(client(2));
+    const first = collect(socket, { until: (e, all) => all.length === 1 });
+    await ask(socket, { question: "q", contextType: "general", sessionId: "drop-1" });
+    await first;
+    assert.equal(copilotNsp.adapter.rooms.get("copilot:drop-1")?.size, 1);
+    const sid = socket.id;
+    socket.disconnect();
+    await h.sleep(20);
+    assert.equal(copilotNsp.adapter.rooms.get("copilot:drop-1"), undefined, "room emptied on disconnect");
+    assert.ok(![...copilotNsp.sockets.values()].some((s) => s.id === sid), "server dropped the socket");
+    await h.sleep(150);
+    const s = sessionStore.get("drop-1", 2);
+    assert.equal(s.complete, true, "stream finished without a listener");
+    assert.equal(s.chunks.map((c) => c.token).join(""), "ABCD");
+});
+
+test("20 concurrent clients: 20 users asking at once and 20 subscribers on one session", async () => {
+    const original = limiters.chat.limit;
+    limiters.chat.limit = 1000;
+    try {
+        h.fake.delayMs = 5;
+        const sockets = await Promise.all(Array.from({ length: 20 }, () => connected(client(2))));
+        const finished = sockets.map((s) => collect(s));
+        const acks = await Promise.all(sockets.map((s, i) => ask(s, { question: `q${i}`, contextType: "general", sessionId: `many-${i}` })));
+        assert.ok(acks.every((a) => a.ok));
+        const all = await Promise.all(finished);
+        all.forEach((events, i) => {
+            assert.ok(events.every((e) => e.sessionId === `many-${i}`), `client ${i} isolated`);
+            assert.equal(events.filter((e) => !e.isComplete).map((e) => e.token).join(""), "Hello world");
+        });
+
+        // 20 subscribers joining one live session via resume all get the full answer.
+        h.fake.tokens = ["a", "b", "c", "d", "e"];
+        h.fake.delayMs = 25;
+        const owner = await connected(client(2));
+        const ownerDone = collect(owner);
+        await ask(owner, { question: "shared", contextType: "general", sessionId: "fanout-1" });
+        const subscribers = await Promise.all(Array.from({ length: 20 }, () => connected(client(2))));
+        const views = subscribers.map((s) => collect(s));
+        await Promise.all(subscribers.map((s) => new Promise((r) => s.emit("copilot:resume", { sessionId: "fanout-1", lastSeq: 0 }, r))));
+        const results = await Promise.all(views);
+        await ownerDone;
+        for (const events of results) {
+            const tokens = events.filter((e) => !e.isComplete);
+            assert.equal(tokens.map((e) => e.token).join(""), "abcde");
+            assert.deepEqual(tokens.map((e) => e.seq), [1, 2, 3, 4, 5], "no duplicates or gaps");
+        }
+    } finally {
+        limiters.chat.limit = original;
+    }
+});
+
+test("premium users use the premium socket limit", async () => {
+    const premium = Number(process.env.COPILOT_CHAT_PREMIUM_LIMIT);
+    for (let i = 0; i < premium; i += 1) limiters.chatPremium.hit("user:4");
+    const instructor = await connected(client(4));
+    assert.equal((await ask(instructor, { question: "q", contextType: "general" })).code, "RATE_LIMITED");
+    const learner = await connected(client(2));
+    assert.equal((await ask(learner, { question: "q", contextType: "general" })).ok, true);
 });

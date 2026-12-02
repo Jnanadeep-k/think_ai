@@ -10,6 +10,8 @@
  *   COPILOT_MODEL                       default "gpt-4o-mini"
  *   OPENAI_BASE_URL                     default "https://api.openai.com/v1"
  *   COPILOT_TIMEOUT_MS                  default 60000
+ *   COPILOT_PROVIDER                    "openai" (default) or "mock" (J-02:
+ *                                       deterministic local generator, no key)
  */
 const { getSecret, SecretConfigError } = require("../../config/secrets");
 
@@ -22,10 +24,13 @@ class CopilotError extends Error {
     }
 }
 
+const isMock = () => String(process.env.COPILOT_PROVIDER || "").trim().toLowerCase() === "mock";
+
 function config() {
     const timeout = Number(process.env.COPILOT_TIMEOUT_MS);
     return {
-        model: process.env.COPILOT_MODEL || "gpt-4o-mini",
+        provider: isMock() ? "mock" : "openai",
+        model: isMock() ? require("./mockLlm").MODEL : process.env.COPILOT_MODEL || "gpt-4o-mini",
         baseUrl: (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
         timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 60000,
     };
@@ -60,6 +65,11 @@ function mapProviderError(status, detail) {
  *           temperature?: number, signal?: AbortSignal }} options
  */
 async function* streamChat({ messages, maxTokens = 600, temperature = 0.3, signal }) {
+    if (isMock()) {
+        yield* require("./mockLlm").mockStream({ messages, signal });
+        if (signal?.aborted) throw new CopilotError(499, "CLIENT_CLOSED", "Request cancelled.");
+        return;
+    }
     const { model, baseUrl, timeoutMs } = config();
     const key = await resolveKey();
 
