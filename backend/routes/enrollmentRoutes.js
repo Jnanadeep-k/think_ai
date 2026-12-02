@@ -244,10 +244,6 @@ router.put(
  *       404:
  *         description: Enrollment not found
  */
-router.post("/sessions", authenticateToken, authorizeRoles("Admin"), createSession);
-router.get("/sessions/:id", authenticateToken, authorizeRoles("Admin"), getSessionById);
-router.put("/sessions/:id", authenticateToken, authorizeRoles("Admin"), updateSession);
-router.delete("/sessions/:id", authenticateToken, authorizeRoles("Admin"), deleteSession);
 router.delete(
     "/:id",
     authenticateToken,
