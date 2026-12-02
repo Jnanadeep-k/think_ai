@@ -1,4 +1,4 @@
-import axios from "axios"
+import api from "../api/axios";
 
 /*
  * The single HTTP client for the Thinkz backend.
@@ -39,6 +39,7 @@ apiClient.interceptors.request.use((config) => {
   }
   return config
 })
+const apiClient = api;
 
 // Login/register failures are normal 401/400s and must reach the form.
 const isAuthAttempt = (url = '') => /\/auth\/(login|register)$/.test(url)

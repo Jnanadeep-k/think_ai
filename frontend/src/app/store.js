@@ -14,6 +14,16 @@ import searchReducer from '../features/search/searchSlice';
 import notificationReducer from '../features/preferenceNotification/preferenceNotificationSlice'; 
 import codeExecutionReducer from '../features/codeExecution/codeExecutionSlice';
 
+import enrollmentsReducer from '../features/enrollments/enrollmentSlice'
+import modulesReducer from '../features/modules/moduleSlice'
+import lessonsReducer from '../features/lessons/lessonSlice'
+import lessonProgressReducer from '../features/lessonProgress/lessonProgressSlice'
+import assessmentsReducer from '../features/assessments/assessmentSlice'
+import certificatesReducer from '../features/certificates/certificateSlice'
+import notificationsReducer from '../features/preferenceNotification/preferenceNotificationSlice'
+
+import searchReducer from '../features/search/searchSlice'
+
 export const store = configureStore({
   reducer: {
     auth: authReducer,
@@ -30,5 +40,13 @@ export const store = configureStore({
     search: searchReducer,
     notifications: notificationReducer, 
      codeExecution: codeExecutionReducer, 
+    enrollments: enrollmentsReducer,
+    modules: modulesReducer,
+    lessons: lessonsReducer,
+    lessonProgress: lessonProgressReducer,
+    assessments: assessmentsReducer,
+    certificates: certificatesReducer,
+    notifications: notificationsReducer,
+    search: searchReducer,
   },
 });

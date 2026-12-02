@@ -10,9 +10,6 @@ const initialState = {
 export const fetchMyEnrollments = createAsyncThunk(
   'enrollments/fetchMine',
   async (studentEmail, { rejectWithValue }) => {
-    if (!studentEmail) {
-      return rejectWithValue('No logged-in user email available.');
-    }
     try {
       // Server already scopes this list to the signed-in user; the email
       // filter is kept as a defensive check.
@@ -22,6 +19,8 @@ export const fetchMyEnrollments = createAsyncThunk(
         (e) => e.studentEmail?.toLowerCase() === studentEmail.toLowerCase()
       );
       return mine;
+      const response = await getMyEnrollments();
+      return response.data?.data || [];
     } catch (err) {
       return rejectWithValue(err.response?.data?.message || 'Failed to load enrollments');
     }
