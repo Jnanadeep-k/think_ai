@@ -5,8 +5,8 @@ const router = express.Router();
 const {
     executeCode,
     submitCode,
-    practiceRun,
-    gradingCallback
+    gradingCallback,
+    practiceRun
 } = require("../controllers/codeExecutionController");
 
 const {

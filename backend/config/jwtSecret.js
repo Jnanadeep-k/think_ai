@@ -1,9 +1,16 @@
+const { getTokenSecret } = require('./authConfig');
+
+/**
+ * Thin wrapper over authConfig.getTokenSecret() so every verifier uses the
+ * same secret that /api/auth/login signs with. Throws when no secret is
+ * configured instead of falling back to a hard-coded value.
+ */
 function getJwtSecret() {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('JWT_SECRET must be configured in production.');
+  const secret = getTokenSecret();
+  if (!secret) {
+    throw new Error('ACCESS_TOKEN_SECRET or JWT_SECRET must be configured.');
   }
-  return 'development-only-thinkz-secret';
+  return secret;
 }
 
 module.exports = { getJwtSecret };

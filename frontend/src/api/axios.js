@@ -1,10 +1,5 @@
-import axios from "axios";
+// Shared backend client (base URL, auth token, 401 handling).
+// Kept as a module so existing `import api from "./axios"` calls keep working.
+import apiClient from "../services/apiClient";
 
-const api = axios.create({
-  baseURL: "http://localhost:3000/api",
-  headers: {
-    "Content-Type": "application/json",
-  },
-});
-
-export default api;
+export default apiClient;

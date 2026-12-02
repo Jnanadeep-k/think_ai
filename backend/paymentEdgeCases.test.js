@@ -3,6 +3,10 @@ const assert = require("node:assert/strict");
 const http = require("node:http");
 const express = require("express");
 
+// Webhooks now require a configured secret (no runtime fallback); use the
+// test fixture secret for this suite.
+process.env.PAYMENT_WEBHOOK_SECRET ||= "whsec_test_client_demo";
+
 const paymentRoutes = require("./src/routes/paymentRoutes");
 const webhookService = require("./src/services/payments/paymentWebhookService");
 const confirmationService = require("./src/services/payments/paymentConfirmationService");
@@ -183,6 +187,34 @@ test("POST /webhooks/stripe verifies the signature and ack'ed duplicates with 20
         assert.equal(dup.status, 200);
         assert.equal(dupBody.duplicate, true);
         assert.equal(webhookService.getEnrollment("u1", "crs_1").status, webhookService.ENROLLMENT_STATUS.UNLOCKED);
+    });
+});
+
+test("POST /webhooks/* rejects unsigned events and refuses to run without a configured secret", async () => {
+    await withServer(async (base) => {
+        const raw = JSON.stringify(stripeCheckoutEvent({ orderId: "ord_UNSIGNED" }));
+        const post = (path, headers = {}) =>
+            fetch(`${base}/api/v1/payments/webhooks/${path}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...headers },
+                body: raw,
+            });
+
+        // No signature header at all must never be accepted.
+        assert.equal((await post("stripe")).status, 400);
+        assert.equal((await post("razorpay")).status, 400);
+
+        // Without a configured secret, even a "signed" event is refused.
+        const saved = process.env.PAYMENT_WEBHOOK_SECRET;
+        delete process.env.PAYMENT_WEBHOOK_SECRET;
+        try {
+            const forged = `t=1,v1=${require("node:crypto")
+                .createHmac("sha256", webhookService.TEST_WEBHOOK_SECRET).update(raw).digest("hex")}`;
+            const res = await post("stripe", { "stripe-signature": forged });
+            assert.equal(res.status, 503);
+        } finally {
+            process.env.PAYMENT_WEBHOOK_SECRET = saved;
+        }
     });
 });
 

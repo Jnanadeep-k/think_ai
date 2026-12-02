@@ -1,46 +1,33 @@
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useEffect, useState, type ComponentRef, type RefObject } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useNotificationPreferences } from '../hooks/useNotificationPreferences';
-import { ChannelToggles } from '../components/ChannelToggles';
 import { PreferenceGroup } from '../components/PreferenceGroup';
 import { EventGroup } from '../types';
 
 interface NotificationDropdownProps {
   visible: boolean;
   onClose: () => void;
-  anchorRef: React.RefObject<View>;
+  anchorRef: RefObject<ComponentRef<typeof View> | null>;
 }
 
 const GROUPS: EventGroup[] = ['replies', 'mentions', 'sessions', 'payments'];
 
 export function NotificationDropdown({ visible, onClose, anchorRef }: NotificationDropdownProps) {
-  const navigation = useNavigation<any>();
   const {
     prefs,
     loading,
-    hasUnsavedChanges,
     error,
     setGroupChannel,
     save,
   } = useNotificationPreferences();
-  const [showWarning, setShowWarning] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const pendingNav = useRef<any>(null);
 
   useEffect(() => {
     if (toast === null) return undefined;
     const timer = setTimeout(() => setToast(null), 3000);
     return () => clearTimeout(timer);
   }, [toast]);
-
-  const onSave = async () => {
-    const ok = await save();
-    setToast(ok ? 'Notification preferences saved.' : 'Could not save preferences.');
-  };
-
-  const groups = ['replies', 'mentions', 'sessions', 'payments'];
 
   if (!visible) return null;
 
@@ -60,7 +47,7 @@ export function NotificationDropdown({ visible, onClose, anchorRef }: Notificati
             <Text style={styles.loadingText}>Loading preferences...</Text>
           </View>
         ) : null}
-        {['replies', 'mentions', 'sessions', 'payments'].map((g) => (
+        {GROUPS.map((g) => (
           <PreferenceGroup
             key={g}
             group={g}

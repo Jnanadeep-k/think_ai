@@ -3,7 +3,7 @@ import { ScrollView } from 'react-native';
 
 jest.mock('@/features/notifications/components/NotificationDropdown', () => {
   const React = require('react');
-  const NotificationDropdown = (props) => React.createElement('View', { ...props, testID: 'notification-dropdown' });
+  const NotificationDropdown = (props: Record<string, unknown>) => React.createElement('View', { ...props, testID: 'notification-dropdown' });
   return {
     NotificationDropdown,
     default: NotificationDropdown,

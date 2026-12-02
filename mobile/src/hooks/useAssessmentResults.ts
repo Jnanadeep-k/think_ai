@@ -49,6 +49,7 @@ export function useAssessmentResults(attemptId: number) {
   return {
     ...resource,
     refresh: checkNow,
+    checkNow,
     polling: pending && poll.attempts < ASSESSMENT_POLL_MAX_ATTEMPTS,
   };
 }

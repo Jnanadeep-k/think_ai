@@ -2,6 +2,11 @@ const express = require("express");
 
 const router = express.Router();
 const { authenticateToken, authorizeRoles } = require("../middleware/lmsLegacyAccess");
+const {
+    validateEnrollmentCreate,
+    validateEnrollmentUpdate,
+    validateEnrollmentId
+} = require("../validations/enrollmentValidation");
 
 const {
     getEnrollments,
@@ -10,11 +15,14 @@ const {
     updateEnrollment,
     deleteEnrollment
 } = require("../controllers/enrollmentController");
+
 const {
-    validateEnrollmentCreate,
-    validateEnrollmentUpdate,
-    validateEnrollmentId
-} = require("../validations/enrollmentValidation");
+    createSession,
+    getSessionById,
+    updateSession,
+    deleteSession
+} = require("../controllers/sessionController");
+
 /**
  * @swagger
  * tags:
@@ -30,14 +38,11 @@ const {
  *     tags: [Enrollments]
  *     responses:
  *       200:
- *         description: List of enrollments
+ *         description: List of enrollments (staff see all; learners see only their own)
+ *       401:
+ *         description: Authentication required
  */
-router.get(
-    "/",
-    authenticateToken,
-    authorizeRoles("ADMIN", "INSTRUCTOR"),
-    getEnrollments
-);
+router.get("/", authenticateToken, getEnrollments);
 
 /**
  * @swagger
@@ -58,13 +63,6 @@ router.get(
  *       404:
  *         description: Enrollment not found
  */
-router.get(
-    "/:id",
-    authenticateToken,
-    authorizeRoles("ADMIN", "INSTRUCTOR"),
-    validateEnrollmentId,
-    getEnrollmentById
-);
 
 /**
  * @swagger
@@ -171,6 +169,14 @@ router.patch(
  *       500:
  *         description: Failed to retrieve enrollment
  */
+router.get(
+    "/:id",
+    authenticateToken,
+    validateEnrollmentId,
+    getEnrollmentById
+);
+
+
 /**
  * @swagger
  * /api/enrollments/{id}:

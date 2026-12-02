@@ -12,6 +12,7 @@ const {
     getBatchEnrollments,
     autoAllocateStudent
 } = require("../controllers/batchController");
+
 const {
     validateBatchCreate,
     validateBatchUpdate,
@@ -257,6 +258,13 @@ router.delete(
  *       200:
  *         description: List of enrollments
  */
-router.get("/:batchId/enrollments", validateBatchEnrollmentId, getBatchEnrollments);
+// Student names/emails: staff only.
+router.get(
+    "/:batchId/enrollments",
+    authenticateToken,
+    authorizeRoles('Admin', 'Instructor', 'TA'),
+    validateBatchEnrollmentId,
+    getBatchEnrollments
+);
 
 module.exports = router;

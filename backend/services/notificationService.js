@@ -45,8 +45,18 @@ function certificateEmail({ name, courseName, certificateId, certificateUrl }) {
   };
 }
 
+// Clear "not configured" errors (HTTP 503) instead of opaque SDK failures.
+function notConfigured(message) {
+  const error = new Error(message);
+  error.status = 503;
+  return error;
+}
+
 // Function to send a test email via SendGrid
 async function sendTestEmail(toEmail) {
+  if (!process.env.SENDGRID_API_KEY || !process.env.FROM_EMAIL) {
+    throw notConfigured('Email is not configured (SENDGRID_API_KEY / FROM_EMAIL missing).');
+  }
   const msg = {
     to: toEmail,
     from: process.env.FROM_EMAIL,
@@ -58,6 +68,10 @@ async function sendTestEmail(toEmail) {
 
 // Function to send a test SMS via Twilio
 async function sendTestSMS(toPhone) {
+  const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUM } = process.env;
+  if (!TWILIO_ACCOUNT_SID || !TWILIO_AUTH_TOKEN || !TWILIO_PHONE_NUM) {
+    throw notConfigured('SMS is not configured (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_PHONE_NUM missing).');
+  }
   if (!twilioClient) {
     if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) {
       twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);

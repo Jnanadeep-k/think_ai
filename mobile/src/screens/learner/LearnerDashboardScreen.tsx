@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Platform,
   Pressable,
@@ -77,7 +77,7 @@ export function LearnerDashboardScreen({
 
   const [query, setQuery] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
-  const notificationAnchorRef = useRef<View>(null);
+  const notificationAnchorRef = useRef<ComponentRef<typeof View>>(null);
 
   const handleNotificationPress = useCallback(() => {
     setShowNotifications((prev) => !prev);

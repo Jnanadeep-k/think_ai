@@ -10,15 +10,15 @@ const {
     createCourse,
     updateCourse,
     deleteCourse,
-    getCourseBatches
+    getCourseBatches,
+    getCourseContent
 } = require("../controllers/courseController");
 const {
-    validateCourseCreate,
-    validateCourseUpdate,
-    validateCourseId,
-    validateCourseParamId
+  validateCourseCreate,
+  validateCourseUpdate,
+  validateCourseId,
+  validateCourseParamId
 } = require("../validations/courseValidation");
-
 /**
  * @swagger
  * tags:
@@ -57,6 +57,7 @@ router.get("/", getCourses);
  *       404:
  *         description: Course not found
  */
+router.get("/:courseId/content", validateCourseParamId, getCourseContent);
 router.get("/:id", validateCourseId, getCourseById);
 
 /**
@@ -110,6 +111,7 @@ router.post(
     validateCourseCreate,
     createCourse
 );
+router.post("/", authenticateToken, authorizeRoles("Admin"), validateCourseCreate, createCourse);
 
 /**
  * @swagger

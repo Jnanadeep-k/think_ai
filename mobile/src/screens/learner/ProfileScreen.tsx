@@ -57,11 +57,11 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
     setIsSigningOut(true);
     try {
       await signOut();
-      navigation.replace('Login');
+      navigation.navigate('SignIn' as never);
     } finally {
       setIsSigningOut(false);
     }
-  }, [isSigningOut, navigation]);
+  }, [isSigningOut, signOut, navigation]);
 
   return (
     <SafeAreaView

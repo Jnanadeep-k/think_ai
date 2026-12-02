@@ -1,34 +1,32 @@
 const jwt = require("jsonwebtoken");
-const { getJwtSecret } = require("../config/jwtSecret");
+const { TOKEN_ALGORITHM, getTokenSecret, isDemoAuthEnabled } = require("../config/authConfig");
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1];
 
-  const demoRole = req.headers["x-demo-role"];
+  // Demo identity headers are only trusted when ALLOW_DEMO_AUTH=true.
+  const demoRole = isDemoAuthEnabled() ? req.headers["x-demo-role"] : undefined;
   const demoUserId = req.headers["x-demo-user-id"];
 
   if (token) {
-    let secret;
-    try {
-      secret = getJwtSecret();
-    } catch {
-      return res.status(503).json({ success: false, message: "Authentication is not configured." });
+    const secret = getTokenSecret();
+    if (!secret) {
+      return res.status(503).json({ success: false, code: "AUTH_NOT_CONFIGURED", message: "Authentication is not configured on this server." });
     }
-    jwt.verify(token, secret, (err, user) => {
-      if (err) return res.status(403).json({ success: false, message: "Invalid or expired token" });
+    jwt.verify(token, secret, { algorithms: [TOKEN_ALGORITHM] }, (err, user) => {
+      if (err) return res.status(401).json({ success: false, message: "Invalid or expired token" });
       req.user = user;
       next();
     });
-  } else if (demoRole && process.env.NODE_ENV !== 'production') {
-    // Support mock-auth headers for development/demo mode
+  } else if (demoRole) {
     req.user = {
       id: demoUserId || "demo-user-1",
       role: demoRole
     };
     next();
   } else {
-    return res.status(401).json({ success: false, message: "Authentication required: Missing token or roles" });
+    return res.status(401).json({ success: false, message: "Authentication required: Missing token" });
   }
 }
 

@@ -18,6 +18,7 @@ jest.mock('expo-secure-store', () => ({
     mockSecureStoreData.delete(key);
   }),
   isAvailableAsync: jest.fn(async () => true),
+  __reset: () => mockSecureStoreData.clear(),
 }));
 
 jest.mock('react-native/src/private/animated/NativeAnimatedHelper');
