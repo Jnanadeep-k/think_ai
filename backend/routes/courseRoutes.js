@@ -104,13 +104,6 @@ router.get("/:id", validateCourseId, getCourseById);
  *       201:
  *         description: Course created successfully
  */
-router.post(
-    "/",
-    authenticateToken,
-    authorizeRoles('ADMIN'),
-    validateCourseCreate,
-    createCourse
-);
 router.post("/", authenticateToken, authorizeRoles("Admin"), validateCourseCreate, createCourse);
 
 /**
