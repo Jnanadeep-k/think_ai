@@ -67,7 +67,7 @@ jobs:
           push: true
           tags: |
             ${{ steps.meta.outputs.image_uri }}
-            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:copilot-v1
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:copilot-v1-${{ github.run_number }}
           cache-from: type=gha,scope=backend-llm-deps
           cache-to: type=gha,mode=max,scope=backend-llm-deps
 
