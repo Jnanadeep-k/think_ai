@@ -167,6 +167,132 @@ test("rate limit: 429 with Retry-After after the per-user limit", async () => {
     assert.equal((await chat({ stream: false }, { user: 5 })).status, 200);
 });
 
+test("rate limit: premium tier gets the higher limit (100/min in production)", async () => {
+    const free = Number(process.env.COPILOT_CHAT_LIMIT);
+    const premium = Number(process.env.COPILOT_CHAT_PREMIUM_LIMIT);
+    assert.ok(premium > free);
+    for (let i = 0; i < premium; i += 1) {
+        const ok = await chat({ stream: false }, { user: 4 }); // Instructor: premium by default
+        assert.equal(ok.status, 200, `request ${i + 1}`);
+        assert.equal(ok.headers.get("x-copilot-tier"), "premium");
+        assert.equal(ok.headers.get("ratelimit-limit"), String(premium));
+    }
+    assert.equal((await chat({ stream: false }, { user: 4 })).status, 429);
+});
+
+test("rate limit: tier comes from COPILOT_PREMIUM_EMAILS / COPILOT_PREMIUM_ROLES", async () => {
+    const { tierOf } = require("../../services/copilot/rateLimiter");
+    assert.equal(tierOf({ role: "Learner", email: "learner@test.local" }), "free");
+    assert.equal(tierOf(null), "free");
+    process.env.COPILOT_PREMIUM_EMAILS = "Learner@Test.local, vip@x.com";
+    try {
+        assert.equal(tierOf({ role: "Learner", email: "learner@test.local" }), "premium");
+        const res = await chat({}, { user: 2 });
+        assert.equal(h.parseSse(await res.text())[0].data.tier, "premium");
+    } finally {
+        delete process.env.COPILOT_PREMIUM_EMAILS;
+    }
+    process.env.COPILOT_PREMIUM_ROLES = "";
+    try {
+        assert.equal(tierOf({ role: "Admin" }), "free");
+    } finally {
+        delete process.env.COPILOT_PREMIUM_ROLES;
+    }
+});
+
+test("rate limit: the window resets and counting starts again", async () => {
+    const { RateLimiter } = require("../../services/copilot/rateLimiter");
+    const limiter = new RateLimiter({ limit: 2, windowMs: 40 });
+    assert.equal(limiter.hit("u").allowed, true);
+    assert.equal(limiter.hit("u").allowed, true);
+    const blocked = limiter.hit("u");
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.retryAfterMs > 0 && blocked.retryAfterMs <= 40);
+    await h.sleep(55);
+    assert.deepEqual(limiter.hit("u"), { allowed: true, remaining: 1, retryAfterMs: 0, limit: 2 });
+    limiter.sweep(Date.now() + 1000);
+    assert.equal(limiter.buckets.size, 0);
+});
+
+test("validation: missing contextType and wrong types are rejected by Zod with the field name", async () => {
+    let body = await (await post("/api/copilot/chat", { question: "hi" }, { user: 2 })).json();
+    assert.equal(body.code, "VALIDATION_ERROR");
+    assert.equal(body.field, "contextType");
+    assert.match(body.message, /contextType must be one of: lesson, code, forum, dashboard, instructor, general/);
+    body = await (await post("/api/copilot/chat", { question: 42, contextType: "general" }, { user: 2 })).json();
+    assert.equal(body.field, "question");
+    body = await (await chat({ sessionId: "bad id!" }, { user: 2 })).json();
+    assert.equal(body.field, "sessionId");
+    assert.equal(h.fake.requests.length, 0);
+});
+
+test("streaming: concurrent requests are isolated (own session, own tokens)", async () => {
+    h.fake.delayMs = 5;
+    const users = [1, 2, 4, 5];
+    const results = await Promise.all(users.map((id, i) => chat({ sessionId: `iso-${i}` }, { user: id }).then((r) => r.text())));
+    results.forEach((text, i) => {
+        const events = h.parseSse(text);
+        assert.equal(events[0].data.sessionId, `iso-${i}`);
+        assert.equal(events.at(-1).data.sessionId, `iso-${i}`);
+        assert.deepEqual(events.filter((e) => e.event === "token").map((e) => e.data.token), ["Hel", "lo", " world"]);
+    });
+    assert.equal(h.fake.requests.length, users.length);
+});
+
+test("streaming: token count matches the provider usage and latency covers the stream", async () => {
+    h.fake.tokens = Array.from({ length: 12 }, (_, i) => `t${i} `);
+    h.fake.usage = { prompt_tokens: 50, completion_tokens: 12 };
+    h.fake.delayMs = 10;
+    const res = await chat({ stream: false }, { user: 2 });
+    const { data } = await res.json();
+    assert.equal(data.tokenCount, 12);
+    assert.equal(data.streamedChunks, 12);
+    assert.equal(res.headers.get("x-token-count"), "12");
+    assert.ok(Number(res.headers.get("x-latency-ms")) >= 100, "latency includes the 12 x 10 ms stream");
+    assert.ok(data.firstTokenLatencyMs <= data.latencyMs);
+});
+
+test("mock LLM: COPILOT_PROVIDER=mock streams SSE tokens without a key or network", async () => {
+    process.env.COPILOT_PROVIDER = "mock";
+    process.env.COPILOT_MOCK_TOKEN_MS = "0";
+    delete process.env.OPENAI_API_KEY;
+    try {
+        const res = await chat({ question: "What is a closure?" }, { user: 2 });
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get("content-type"), /text\/event-stream/);
+        const events = h.parseSse(await res.text());
+        const tokens = events.filter((e) => e.event === "token");
+        assert.ok(tokens.length > 5);
+        assert.match(tokens.map((t) => t.data.token).join(""), /What is a closure\?/);
+        assert.equal(events.at(-1).data.tokenCount, tokens.length);
+        assert.equal(h.fake.requests.length, 0, "no provider call");
+
+        const draft = await (await post("/api/copilot/generate", { topic: "Closures", contentType: "mcq" }, { user: 4 })).json();
+        assert.equal(draft.data.structured, true);
+        assert.equal(draft.data.metadata.model, "thinkz-mock-llm-v1");
+        const hint = await (await post("/api/copilot/hint", { codeSnippet: "x", language: "python", sessionId: "mock" }, { user: 2 })).json();
+        assert.match(hint.data.hint, /loop/);
+    } finally {
+        delete process.env.COPILOT_PROVIDER;
+        delete process.env.COPILOT_MOCK_TOKEN_MS;
+    }
+});
+
+test("mock LLM: every content type has a valid structured draft and aborts stop the stream", async () => {
+    const mock = require("../../services/copilot/mockLlm");
+    const { parseDraft } = require("../../services/copilot/copilotService");
+    for (const type of ["mcq", "prompt", "outline"]) {
+        const text = mock.answerFor([{ role: "system", content: `"contentType": "${type}"` }, { role: "user", content: "Topic: Loops" }]);
+        assert.ok(parseDraft(text, type), type);
+        assert.match(text, /Loops/);
+    }
+    const controller = new AbortController();
+    controller.abort();
+    const seen = [];
+    for await (const e of mock.mockStream({ messages: [{ role: "user", content: "hi" }], signal: controller.signal })) seen.push(e);
+    assert.deepEqual(seen.filter((e) => e.type === "token"), []);
+});
+
 // ---------------------------------------------------------------- context
 test("context: lesson content is sent to the model for an enrolled learner", async () => {
     const res = await chat({ contextType: "lesson", lessonId: 10, stream: false }, { user: 2 });
@@ -227,7 +353,7 @@ test("context provider is pluggable (TC-006 pipeline hook)", async () => {
 // ---------------------------------------------------------------- hint
 test("hint: long code from the model is removed (never a full solution)", async () => {
     h.fake.tokens = ["Check your loop bounds.\n", "```python\n", "def solve(n):\n    total = 0\n    for i in range(n):\n        total += i\n    return total\n", "```"];
-    const res = await post("/api/copilot/hint", { code: "def solve(n): pass", sessionId: "c-1" }, { user: 2 });
+    const res = await post("/api/copilot/hint", { codeSnippet: "def solve(n): pass", language: "python", sessionId: "c-1" }, { user: 2 });
     assert.equal(res.status, 200);
     const { data } = await res.json();
     assert.equal(data.redacted, true);
@@ -237,25 +363,87 @@ test("hint: long code from the model is removed (never a full solution)", async 
 });
 
 test("hint: system prompt forbids full solutions and includes code + error", async () => {
-    await post("/api/copilot/hint", { code: "print(x)", errorOutput: "NameError: x", language: "python", sessionId: "c-2" }, { user: 2 });
+    await post("/api/copilot/hint", { codeSnippet: "print(x)", errorOutput: "NameError: x", questionContext: "Print x", language: "python", sessionId: "c-2" }, { user: 2 });
     const [system, user] = h.fake.requests[0].body.messages;
     assert.match(system.content, /NEVER write the full or corrected solution/);
     assert.match(user.content, /print\(x\)/);
     assert.match(user.content, /NameError: x/);
+    assert.match(user.content, /Exercise:\nPrint x/);
 });
 
-test("hint: rate limited per session, other sessions unaffected", async () => {
+test("hint: 5-per-session cap with hintsRemaining counter; other sessions unaffected", async () => {
     const limit = Number(process.env.COPILOT_HINT_LIMIT);
     for (let i = 0; i < limit; i += 1) {
-        assert.equal((await post("/api/copilot/hint", { code: "x", sessionId: "s-a" }, { user: 2 })).status, 200);
+        const res = await post("/api/copilot/hint", { codeSnippet: "x", language: "js", sessionId: "s-a" }, { user: 2 });
+        assert.equal(res.status, 200);
+        const { data } = await res.json();
+        assert.equal(data.hintsUsed, i + 1);
+        assert.equal(data.hintsRemaining, limit - i - 1);
+        assert.equal(res.headers.get("x-hints-remaining"), String(limit - i - 1));
     }
-    assert.equal((await post("/api/copilot/hint", { code: "x", sessionId: "s-a" }, { user: 2 })).status, 429);
-    assert.equal((await post("/api/copilot/hint", { code: "x", sessionId: "s-b" }, { user: 2 })).status, 200);
+    assert.equal((await post("/api/copilot/hint", { codeSnippet: "x", language: "js", sessionId: "s-a" }, { user: 2 })).status, 429);
+    assert.equal((await post("/api/copilot/hint", { codeSnippet: "x", language: "js", sessionId: "s-b" }, { user: 2 })).status, 200);
 });
 
-test("hint: sessionId and code are required", async () => {
-    assert.equal((await post("/api/copilot/hint", { code: "x" }, { user: 2 })).status, 400);
-    assert.equal((await post("/api/copilot/hint", { sessionId: "a" }, { user: 2 })).status, 400);
+test("hint: without sessionId the session is the exercise, not the code", async () => {
+    const limit = Number(process.env.COPILOT_HINT_LIMIT);
+    for (let i = 0; i < limit; i += 1) {
+        assert.equal((await post("/api/copilot/hint", { codeSnippet: `attempt ${i}`, language: "python", questionContext: "Sum a list" }, { user: 2 })).status, 200);
+    }
+    // Changing the code does not reset the limit for the same exercise...
+    assert.equal((await post("/api/copilot/hint", { codeSnippet: "new attempt", language: "python", questionContext: "Sum a list" }, { user: 2 })).status, 429);
+    // ...a different exercise has its own 5 hints.
+    assert.equal((await post("/api/copilot/hint", { codeSnippet: "x", language: "python", questionContext: "Reverse a string" }, { user: 2 })).status, 200);
+});
+
+test("hint: codeSnippet and a supported language are required", async () => {
+    assert.equal((await post("/api/copilot/hint", { language: "python" }, { user: 2 })).status, 400);
+    assert.equal((await post("/api/copilot/hint", { codeSnippet: "x" }, { user: 2 })).status, 400);
+    const bad = await post("/api/copilot/hint", { codeSnippet: "x", language: "ruby" }, { user: 2 });
+    assert.equal(bad.status, 400);
+    assert.deepEqual(await bad.json(), { success: false, code: "VALIDATION_ERROR", message: "language must be one of: python, javascript, java, cpp", field: "language" });
+});
+
+test("hint: Python, JavaScript, Java and C++ (with aliases) are supported", async () => {
+    for (const [language, expected] of [["python", "python"], ["JS", "javascript"], ["java", "java"], ["c++", "cpp"], ["cpp", "cpp"]]) {
+        const res = await post("/api/copilot/hint", { codeSnippet: "x", language, sessionId: `lang-${expected}-${language.length}` }, { user: 2 });
+        assert.equal(res.status, 200, language);
+        assert.equal((await res.json()).data.language, expected);
+    }
+});
+
+test("hint: unfenced full solutions in any language are removed (guidance only)", async () => {
+    const solutions = {
+        python: "Here you go:\ndef total(nums):\n    s = 0\n    for n in nums:\n        s += n\n    return s",
+        javascript: "Try:\nfunction total(nums) {\n  let s = 0;\n  for (const n of nums) s += n;\n  return s;\n}",
+        java: "public static int total(int[] nums) {\n    int s = 0;\n    for (int n : nums) s += n;\n    return s;\n}",
+        cpp: "#include <vector>\nint main() {\n  std::vector<int> v{1,2};\n  return 0;\n}",
+    };
+    for (const [language, text] of Object.entries(solutions)) {
+        h.resetFake();
+        h.fake.tokens = [text];
+        const res = await post("/api/copilot/hint", { codeSnippet: "x", language, sessionId: `sol-${language}` }, { user: 2 });
+        const { data } = await res.json();
+        assert.equal(data.redacted, true, language);
+        assert.equal(data.guidanceOnly, true);
+        assert.match(data.hint, /never include a full solution/, language);
+        assert.ok(!/return s|return 0/.test(data.hint), `${language} solution body removed`);
+    }
+});
+
+test("hint: every hint is logged with ai_assisted metadata, never the code", async () => {
+    const aiAssistLog = require("../../services/copilot/aiAssistLog");
+    aiAssistLog.resetForTests();
+    const res = await post("/api/copilot/hint", { codeSnippet: "secret_code_here()", language: "java", sessionId: "log-1" }, { user: 2 });
+    assert.equal((await res.json()).data.ai_assisted, true);
+    const [entry] = aiAssistLog.recent();
+    assert.equal(entry.ai_assisted, true);
+    assert.equal(entry.feature, "playground_hint");
+    assert.equal(entry.userId, 2);
+    assert.equal(entry.sessionId, "log-1");
+    assert.equal(entry.language, "java");
+    assert.equal(typeof entry.latencyMs, "number");
+    assert.ok(!JSON.stringify(entry).includes("secret_code_here"));
 });
 
 test("sanitizeHint keeps short inline snippets", () => {
@@ -264,18 +452,82 @@ test("sanitizeHint keeps short inline snippets", () => {
 });
 
 // ---------------------------------------------------------------- generate
-test("generate: instructors get an AI-drafted draft; learners are forbidden", async () => {
-    h.fake.tokens = ["1. What is REST?"];
-    const ok = await post("/api/copilot/generate", { topic: "REST APIs", contentType: "quiz" }, { user: 4 });
-    assert.equal(ok.status, 200);
-    const { data } = await ok.json();
-    assert.equal(data.aiDrafted, true);
-    assert.equal(data.contentType, "quiz");
-    assert.equal(data.draft, "1. What is REST?");
-    assert.match(h.fake.requests[0].body.messages[0].content, /multiple-choice/);
+const MCQ = { title: "REST", questions: [{ question: "Which verb creates?", options: ["GET", "POST", "PUT", "HEAD"], answerIndex: 1, explanation: "POST creates." }] };
 
-    assert.equal((await post("/api/copilot/generate", { topic: "REST APIs", contentType: "quiz" }, { user: 2 })).status, 403);
-    assert.equal((await post("/api/copilot/generate", { topic: "x", contentType: "poem" }, { user: 4 })).status, 400);
+test("generate: MCQ draft is returned structured, with model, token usage and latency metadata", async () => {
+    h.fake.tokens = ["```json\n", JSON.stringify(MCQ), "\n```"];
+    h.fake.usage = { prompt_tokens: 120, completion_tokens: 40 };
+    const res = await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq", additionalContext: "First-year students" }, { user: 4 });
+    assert.equal(res.status, 200);
+    const { data } = await res.json();
+    assert.equal(data.aiDrafted, true);
+    assert.equal(data.structured, true);
+    assert.equal(data.contentType, "mcq");
+    assert.deepEqual(data.draft, MCQ);
+    assert.equal(data.metadata.model, "gpt-4o-mini");
+    assert.deepEqual(data.metadata.tokenUsage, { promptTokens: 120, completionTokens: 40, totalTokens: 160 });
+    assert.equal(typeof data.metadata.latencyMs, "number");
+    assert.equal(res.headers.get("x-token-count"), "40");
+    const [system, user] = h.fake.requests[0].body.messages;
+    assert.match(system.content, /"contentType": "mcq"/);
+    assert.match(system.content, /JSON only/);
+    assert.match(user.content, /Additional context:\nFirst-year students/);
+});
+
+test("generate: prompt and outline drafts are validated against their structure", async () => {
+    const shapes = {
+        prompt: { title: "T", prompt: "Explain REST.", expectedPoints: ["verbs"], rubric: [{ criterion: "Accuracy", points: 5 }] },
+        outline: { title: "T", sections: [{ heading: "Intro", points: ["What REST is"] }] },
+    };
+    for (const [contentType, draft] of Object.entries(shapes)) {
+        h.resetFake();
+        h.fake.tokens = [JSON.stringify(draft)];
+        const { data } = await (await post("/api/copilot/generate", { topic: "REST APIs", contentType }, { user: 1 })).json();
+        assert.equal(data.structured, true, contentType);
+        assert.deepEqual(data.draft, draft);
+    }
+});
+
+test("generate: invalid model output is kept as raw text, not lost", async () => {
+    h.fake.tokens = ["Sorry, here are some ideas: ..."];
+    const { data } = await (await post("/api/copilot/generate", { topic: "REST APIs", contentType: "outline" }, { user: 4 })).json();
+    assert.equal(data.structured, false);
+    assert.equal(data.draft, null);
+    assert.equal(data.raw, "Sorry, here are some ideas: ...");
+    h.fake.tokens = ['{"title": "x", "questions": [{"question": "q", "options": ["a"], "answerIndex": 9}]}'];
+    assert.equal((await (await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq" }, { user: 4 })).json()).data.structured, false);
+});
+
+test("generate: invalid contentType -> 400 listing the allowed types", async () => {
+    const res = await post("/api/copilot/generate", { topic: "REST APIs", contentType: "poem" }, { user: 4 });
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), {
+        success: false,
+        code: "VALIDATION_ERROR",
+        message: "contentType must be one of: mcq, prompt, outline",
+        field: "contentType",
+        allowedTypes: ["mcq", "prompt", "outline"],
+    });
+    const short = await (await post("/api/copilot/generate", { topic: "x", contentType: "mcq" }, { user: 4 })).json();
+    assert.equal(short.field, "topic");
+    assert.equal(short.allowedTypes, undefined);
+});
+
+test("generate: RBAC - learners and TAs are forbidden, no token is 401", async () => {
+    assert.equal((await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq" }, { user: 2 })).status, 403);
+    assert.equal((await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq" }, { user: 5 })).status, 403);
+    assert.equal((await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq" })).status, 401);
+});
+
+test("generate: rate limited per user (10/min in production)", async () => {
+    const limit = Number(process.env.COPILOT_GENERATE_LIMIT);
+    h.fake.tokens = [JSON.stringify(MCQ)];
+    for (let i = 0; i < limit; i += 1) {
+        assert.equal((await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq" }, { user: 4 })).status, 200);
+    }
+    const blocked = await post("/api/copilot/generate", { topic: "REST APIs", contentType: "mcq" }, { user: 4 });
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
 });
 
 // ---------------------------------------------------------------- provider errors

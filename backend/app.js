@@ -139,9 +139,12 @@ const swaggerOptions = {
                 "Course, Batch, Enrollment, Assessment, Code Execution, Certificate and Live Studio APIs"
         },
 
+        // Relative URL so Swagger "Try it out" calls the server that served
+        // /api-docs, on any host or port (J-09).
         servers: [
             {
-                url: "http://localhost:5001"
+                url: "/",
+                description: "This server"
             }
         ],
 
@@ -232,6 +235,8 @@ require("./lms").installLms(app);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/sessions", sessionRoutes);
+// RBAC matrix admin API (J-04). Mounted before the other /api/admin routers.
+app.use("/api/admin/rbac", require("./routes/adminRbacRoutes"));
 app.use("/api/admin", adminUsersRoutes);
 
 app.use("/api/admin", adminCodingQuestionRoutes);

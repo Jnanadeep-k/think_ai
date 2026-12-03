@@ -148,24 +148,92 @@ test("requirePermission: 401 without user, 403 + audit when denied, next() when 
     assert.ok(called);
 });
 
-// ---------------------------------------------------------------- TC-018 docs
-test("OpenAPI spec documents /api/copilot/chat, /generate and /hint with examples, RBAC and rate limits", () => {
-    const swaggerJsdoc = require("swagger-jsdoc");
-    const spec = swaggerJsdoc({
-        definition: { openapi: "3.0.0", info: { title: "t", version: "1" } },
-        apis: [path.join(__dirname, "..", "..", "routes", "copilotRoutes.js")],
-    });
-    for (const p of ["/api/copilot/chat", "/api/copilot/generate", "/api/copilot/hint"]) {
-        const op = spec.paths[p]?.post;
-        assert.ok(op, `${p} documented`);
-        assert.deepEqual(op.tags, ["Copilot"]);
-        assert.ok(op.security, `${p} declares bearer auth`);
-        assert.ok(op.responses["403"] && op.responses["429"], `${p} documents 403 + 429`);
-        const examples = JSON.stringify(op.requestBody) + JSON.stringify(op.responses["200"]);
-        assert.match(examples, /example/, `${p} has examples`);
+// ---------------------------------------------------------------- J-04 admin API
+async function withRbacServer(fn) {
+    const app = express();
+    app.use(express.json());
+    app.use("/api/admin/rbac", require("../../routes/adminRbacRoutes"));
+    app.use((err, req, res, next) => res.status(err.status || 500).json({ success: false, code: err.code, message: err.message }));
+    const server = http.createServer(app);
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${server.address().port}/api/admin/rbac`;
+    const call = (method, p, user, body) =>
+        fetch(`${base}${p}`, {
+            method,
+            headers: { "Content-Type": "application/json", ...(user ? h.auth(user) : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+    try {
+        await fn(call);
+    } finally {
+        server.close();
     }
-    const tag = spec.tags.find((t) => t.name === "Copilot");
-    assert.match(tag.description, /copilot:access/);
-    assert.match(tag.description, /Rate limits/);
-    assert.match(spec.paths["/api/copilot/chat"].post.description, /text\/event-stream/);
+}
+
+test("admin RBAC API: GET /admin/rbac/matrix shows copilot:access per role with its source", async () => {
+    await withRbacServer(async (call) => {
+        const res = await call("GET", "/matrix", 1);
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.deepEqual(body.hierarchy, ["Admin", "Instructor", "TA", "Learner"]);
+        assert.ok(body.permissions.includes("copilot:access"));
+        assert.deepEqual(body.matrix.Learner["copilot:access"], { allowed: true, source: "direct" });
+        assert.deepEqual(body.matrix.Admin["copilot:access"], { allowed: true, source: "inherited", from: "Learner" });
+        assert.deepEqual(body.matrix.Moderator["copilot:access"], { allowed: false, source: "none" });
+    });
+});
+
+test("admin RBAC API: PATCH grant is inherited up the hierarchy and audit-logged", async () => {
+    await withRbacServer(async (call) => {
+        const before = auditLog.getEntries().length;
+        let res = await call("PATCH", "/permissions", 1, { role: "Learner", permission: "copilot:access", granted: false });
+        const body = await res.json();
+        assert.equal(res.status, 200);
+        assert.equal(body.effective, false);
+        assert.equal(body.auditEntries[0].action, "PERMISSION_CHANGE");
+        assert.equal(auditLog.getEntries().length, before + 1);
+        let matrix = (await (await call("GET", "/matrix", 1)).json()).matrix;
+        for (const role of ["Learner", "TA", "Instructor", "Admin"]) assert.equal(matrix[role]["copilot:access"].allowed, false, role);
+
+        // Granting it on TA only: TA and its parents get it, Learner does not.
+        res = await call("PATCH", "/permissions", 1, { role: "TA", permission: "copilot:access", granted: true });
+        assert.equal((await res.json()).resolution.source, "direct");
+        matrix = (await (await call("GET", "/matrix", 1)).json()).matrix;
+        assert.equal(matrix.Learner["copilot:access"].allowed, false);
+        assert.deepEqual(matrix.Instructor["copilot:access"], { allowed: true, source: "inherited", from: "TA" });
+    });
+});
+
+test("admin RBAC API: child override beats inheritance, can be cleared, and is audited", async () => {
+    await withRbacServer(async (call) => {
+        let res = await call("PATCH", "/permissions", 1, { role: "Learner", permission: "copilot:access", effect: "deny" });
+        let body = await res.json();
+        assert.equal(body.effective, false);
+        assert.deepEqual(body.resolution, { allowed: false, source: "override" });
+        assert.match(body.auditEntries[0].targetUserName, /override: deny/);
+        const matrix = (await (await call("GET", "/matrix", 1)).json()).matrix;
+        assert.equal(matrix.TA["copilot:access"].allowed, true, "parent keeps it");
+
+        res = await call("PATCH", "/permissions", 1, { role: "Moderator", permission: "copilot:access", effect: "allow" });
+        assert.equal((await res.json()).effective, true);
+
+        res = await call("PATCH", "/permissions", 1, { role: "Learner", permission: "copilot:access", effect: null });
+        body = await res.json();
+        assert.deepEqual(body.resolution, { allowed: true, source: "direct" });
+    });
+});
+
+test("admin RBAC API: validation, unknown role/permission and non-admins", async () => {
+    await withRbacServer(async (call) => {
+        assert.equal((await call("PATCH", "/permissions", 1, { role: "Learner" })).status, 400);
+        assert.equal((await call("PATCH", "/permissions", 1, { role: "Learner", permission: "copilot:access" })).status, 400);
+        assert.equal((await call("PATCH", "/permissions", 1, { role: "Learner", permission: "copilot:access", effect: "maybe" })).status, 400);
+        let res = await call("PATCH", "/permissions", 1, { role: "Ghost", permission: "copilot:access", granted: true });
+        assert.equal(res.status, 404);
+        res = await call("PATCH", "/permissions", 1, { role: "Learner", permission: "not-real", granted: true });
+        assert.equal((await res.json()).code, "UNKNOWN_PERMISSION");
+        assert.equal((await call("GET", "/matrix", 2)).status, 403, "learner");
+        assert.equal((await call("PATCH", "/permissions", 4, { role: "Learner", permission: "copilot:access", granted: true })).status, 403, "instructor");
+        assert.equal((await call("GET", "/matrix", null)).status, 401);
+    });
 });

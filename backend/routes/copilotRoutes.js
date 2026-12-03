@@ -1,8 +1,10 @@
 /*
- * Thinkz Copilot HTTP API (TC-003, documented for TC-018).
+ * Thinkz Copilot HTTP API (J-02 chat, J-07 generate, J-08 hint, J-09 docs).
  *
- * Every route: strict JWT auth -> RBAC "copilot:access" (403) -> rate limit
- * (429) -> input validation (400) -> provider call.
+ * Every route: strict JWT auth (401) -> RBAC "copilot:access" (403) ->
+ * rate limit (429) -> input validation (400) -> provider call.
+ * The OpenAPI blocks below are the source of /api-docs and are checked
+ * against the code by test/copilot/openapi.test.js.
  */
 const express = require("express");
 const crypto = require("crypto");
@@ -12,7 +14,8 @@ const { authenticateToken, authorizeRoles } = require("../middleware/lmsLegacyAc
 const requirePermission = require("../middleware/requirePermission");
 const copilot = require("../services/copilot/copilotService");
 const { CopilotError } = require("../services/copilot/llmClient");
-const { limiters } = require("../services/copilot/rateLimiter");
+const { limiters, tierOf, chatLimiterFor } = require("../services/copilot/rateLimiter");
+const aiAssistLog = require("../services/copilot/aiAssistLog");
 
 const router = express.Router();
 
@@ -30,22 +33,29 @@ const chatSchema = z.object({
 });
 
 const hintSchema = z.object({
-    code: z.string().min(1, "code is required").max(20000, "code must be at most 20000 characters"),
-    errorOutput: z.string().max(5000).optional(),
-    question: z.string().max(4000).optional(),
-    language: z.string().max(40).optional(),
-    sessionId,
+    codeSnippet: z.string({ message: "codeSnippet is required" }).min(1, "codeSnippet is required").max(20000, "codeSnippet must be at most 20000 characters"),
+    errorOutput: z.string().max(5000, "errorOutput must be at most 5000 characters").optional(),
+    questionContext: z.string().max(4000, "questionContext must be at most 4000 characters").optional(),
+    language: z.string({ message: `language is required (one of: ${copilot.LANGUAGES.join(", ")})` })
+        .transform((value, ctx) => {
+            const language = copilot.normalizeLanguage(value);
+            if (!language) ctx.addIssue({ code: "custom", message: `language must be one of: ${copilot.LANGUAGES.join(", ")}` });
+            return language;
+        }),
+    sessionId: sessionId.optional(),
 });
 
 const generateSchema = z.object({
-    topic: z.string().trim().min(3, "topic must be at least 3 characters").max(300),
+    topic: z.string({ message: "topic is required" }).trim().min(3, "topic must be at least 3 characters").max(300, "topic must be at most 300 characters"),
     contentType: z.enum(copilot.DRAFT_TYPES, { message: `contentType must be one of: ${copilot.DRAFT_TYPES.join(", ")}` }),
+    additionalContext: z.string().max(4000, "additionalContext must be at most 4000 characters").optional(),
 });
 
-const validate = (schema) => (req, res, next) => {
+const validate = (schema, extra = () => ({})) => (req, res, next) => {
     const result = schema.safeParse(req.body ?? {});
     if (!result.success) {
-        return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: result.error.issues[0].message });
+        const issue = result.error.issues[0];
+        return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: issue.message, field: issue.path.join(".") || undefined, ...extra(issue) });
     }
     req.input = result.data;
     return next();
@@ -54,10 +64,11 @@ const validate = (schema) => (req, res, next) => {
 // ------------------------------------------------------------
 // Rate limiting (shared with the Socket.IO namespace)
 // ------------------------------------------------------------
-const rateLimit = (name, keyOf) => (req, res, next) => {
-    const result = limiters[name].hit(keyOf(req));
+const rateLimit = (limiterOf, keyOf) => (req, res, next) => {
+    const result = limiterOf(req).hit(keyOf(req));
     res.setHeader("RateLimit-Limit", String(result.limit));
     res.setHeader("RateLimit-Remaining", String(result.remaining));
+    req.rateLimit = result;
     if (!result.allowed) {
         const retryAfter = Math.max(1, Math.ceil(result.retryAfterMs / 1000));
         res.setHeader("Retry-After", String(retryAfter));
@@ -65,13 +76,24 @@ const rateLimit = (name, keyOf) => (req, res, next) => {
             success: false,
             code: "RATE_LIMITED",
             message: "Too many copilot requests. Please wait and try again.",
+            limit: result.limit,
             retryAfterSeconds: retryAfter,
         });
     }
     return next();
 };
 const byUser = (req) => `user:${req.lmsUser.id}`;
-const bySession = (req) => `user:${req.lmsUser.id}:session:${req.input.sessionId}`;
+
+/**
+ * A hint session is the sessionId sent by the playground, else the exercise
+ * (questionContext), else one default session per user. Never the code itself,
+ * which changes on every attempt and would reset the limit.
+ */
+const hintSessionOf = (req) =>
+    req.input.sessionId ||
+    (req.input.questionContext
+        ? `q-${crypto.createHash("sha256").update(req.input.questionContext).digest("hex").slice(0, 16)}`
+        : "default");
 
 const gate = [authenticateToken, requirePermission("copilot:access")];
 
@@ -91,12 +113,60 @@ const wantsStream = (req) =>
  * tags:
  *   name: Copilot
  *   description: |
- *     Thinkz AI Copilot. All endpoints require a Bearer JWT and the
- *     `copilot:access` RBAC permission (granted to Learner and inherited by
- *     TA, Instructor and Admin; can be overridden per role).
- *     Rate limits (per user unless noted): chat 20/min, hint 5 per 10 min per
- *     session, generate 10/min. Exceeding a limit returns 429 with a
- *     Retry-After header.
+ *     Thinkz AI Copilot. Every endpoint needs a Bearer JWT (401 without one)
+ *     and the `copilot:access` RBAC permission (403 without it). The permission
+ *     is granted to Learner and inherited by TA, Instructor and Admin; admins
+ *     can override it per role via `PATCH /api/admin/rbac/permissions`.
+ *
+ *     | Endpoint | Rate limit | Extra RBAC |
+ *     |---|---|---|
+ *     | POST /api/copilot/chat | 20 req/min per user (free), 100 req/min (premium) | - |
+ *     | POST /api/copilot/hint | 5 hints per hint session | - |
+ *     | POST /api/copilot/generate | 10 req/min per user | Instructor or Admin |
+ *
+ *     Exceeding a limit returns 429 with a `Retry-After` header.
+ *     Premium tier: roles in `COPILOT_PREMIUM_ROLES` (default Admin, Instructor)
+ *     or emails in `COPILOT_PREMIUM_EMAILS`.
+ * components:
+ *   schemas:
+ *     CopilotError:
+ *       type: object
+ *       properties:
+ *         success: { type: boolean, example: false }
+ *         code: { type: string, example: VALIDATION_ERROR }
+ *         message: { type: string, example: "contextType must be one of: lesson, code, forum, dashboard, instructor, general" }
+ *         field: { type: string, example: contextType }
+ *     CopilotRateLimited:
+ *       type: object
+ *       properties:
+ *         success: { type: boolean, example: false }
+ *         code: { type: string, example: RATE_LIMITED }
+ *         message: { type: string, example: "Too many copilot requests. Please wait and try again." }
+ *         limit: { type: integer, example: 20 }
+ *         retryAfterSeconds: { type: integer, example: 42 }
+ *   responses:
+ *     CopilotUnauthorized:
+ *       description: Missing or invalid Bearer token
+ *       content:
+ *         application/json:
+ *           example: { success: false, code: AUTH_REQUIRED, message: "Please sign in to continue." }
+ *     CopilotForbidden:
+ *       description: Role lacks the copilot:access permission
+ *       content:
+ *         application/json:
+ *           example: { success: false, code: PERMISSION_DENIED, message: "Your role does not have the \"copilot:access\" permission.", requiredPermission: "copilot:access" }
+ *     CopilotRateLimited:
+ *       description: Rate limit exceeded
+ *       headers:
+ *         Retry-After: { description: Seconds until the window resets, schema: { type: integer } }
+ *       content:
+ *         application/json:
+ *           schema: { $ref: '#/components/schemas/CopilotRateLimited' }
+ *     CopilotUnavailable:
+ *       description: Copilot not configured, or the LLM provider is busy or unreachable
+ *       content:
+ *         application/json:
+ *           example: { success: false, code: COPILOT_NOT_CONFIGURED, message: "Copilot is not configured on this server." }
  */
 
 /**
@@ -108,14 +178,17 @@ const wantsStream = (req) =>
  *     security:
  *       - bearerAuth: []
  *     description: |
+ *       **RBAC:** `copilot:access`. **Rate limit:** 20 req/min (free), 100 req/min (premium).
+ *
  *       Streams the answer as `text/event-stream` by default. Events:
- *       `meta` {requestId, sessionId, contextType}, `token` {token, index},
+ *       `meta` {requestId, sessionId, contextType, tier}, `token` {token, index},
  *       `done` {tokenCount, promptTokens, completionTokens, latencyMs, firstTokenLatencyMs},
- *       `error` {code, message}. Token count and latency are also sent as HTTP
- *       trailers `X-Token-Count`, `X-Latency-Ms`, `X-First-Token-Ms`.
- *       Send `"stream": false` (or `Accept: application/json`) for a single JSON
- *       response with `X-Token-Count` / `X-Latency-Ms` headers.
- *       When `lessonId` is given, learners must be enrolled in that course.
+ *       `error` {code, message}. Token count and latency are only known once
+ *       the answer ends, so in stream mode they arrive in the `done` event and
+ *       as HTTP trailers `X-Token-Count` / `X-Latency-Ms` / `X-First-Token-Ms`.
+ *       Send `"stream": false` (or `Accept: application/json`) for one JSON
+ *       response carrying `X-Token-Count` and `X-Latency-Ms` as headers.
+ *       With `lessonId`, learners must be enrolled in that lesson's course.
  *     requestBody:
  *       required: true
  *       content:
@@ -124,35 +197,48 @@ const wantsStream = (req) =>
  *             type: object
  *             required: [question, contextType]
  *             properties:
- *               question: { type: string, maxLength: 2000, example: "Why does my loop run one time too many?" }
+ *               question: { type: string, minLength: 1, maxLength: 2000, example: "Why does my loop run one time too many?" }
  *               contextType: { type: string, enum: [lesson, code, forum, dashboard, instructor, general], example: lesson }
- *               lessonId: { type: integer, example: 1 }
- *               sessionId: { type: string, example: "player-42" }
+ *               lessonId: { type: integer, minimum: 1, example: 1 }
+ *               sessionId: { type: string, pattern: "^[A-Za-z0-9_-]+$", maxLength: 64, example: "player-42" }
  *               stream: { type: boolean, default: true }
- *           example:
- *             question: "Can you explain this lesson's main idea in simple words?"
- *             contextType: lesson
- *             lessonId: 1
+ *           examples:
+ *             lesson:
+ *               summary: Question about a lesson (streamed)
+ *               value: { question: "Can you explain this lesson's main idea in simple words?", contextType: lesson, lessonId: 1 }
+ *             json:
+ *               summary: Single JSON response (try-it-out friendly)
+ *               value: { question: "What is a closure?", contextType: general, stream: false }
  *     responses:
  *       200:
- *         description: Streamed answer (text/event-stream) or JSON when stream=false
+ *         description: Streamed answer (text/event-stream), or JSON when stream=false
  *         headers:
  *           X-Token-Count: { description: "Completion tokens (header in JSON mode, trailer in stream mode)", schema: { type: integer } }
- *           X-Latency-Ms: { description: "Total latency in ms", schema: { type: integer } }
+ *           X-Latency-Ms: { description: "Total latency in ms (header in JSON mode, trailer in stream mode)", schema: { type: integer } }
+ *           X-Copilot-Tier: { description: "free or premium", schema: { type: string } }
+ *           RateLimit-Remaining: { description: Requests left in this window, schema: { type: integer } }
  *         content:
  *           text/event-stream:
- *             example: "event: token\ndata: {\"token\":\"Hello\",\"index\":0}\n\nevent: done\ndata: {\"tokenCount\":42,\"latencyMs\":1830}\n\n"
+ *             example: "event: meta\ndata: {\"requestId\":\"…\",\"sessionId\":\"player-42\",\"contextType\":\"lesson\",\"tier\":\"free\"}\n\nevent: token\ndata: {\"token\":\"Hello\",\"index\":0}\n\nevent: done\ndata: {\"tokenCount\":42,\"latencyMs\":1830}\n\n"
  *           application/json:
- *             example: { success: true, data: { answer: "...", tokenCount: 42, latencyMs: 1830, sessionId: "player-42" } }
- *       400: { description: Invalid input }
- *       401: { description: Missing or invalid token }
- *       403: { description: "Role lacks copilot:access, or learner not enrolled in the lesson's course" }
- *       429: { description: Rate limit exceeded (see Retry-After) }
- *       503: { description: Copilot not configured or provider busy }
+ *             example: { success: true, data: { answer: "A closure is…", tokenCount: 42, latencyMs: 1830, firstTokenLatencyMs: 310, sessionId: "player-42", tier: free } }
+ *       400:
+ *         description: Invalid input (Zod validation)
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/CopilotError' }
+ *             example: { success: false, code: VALIDATION_ERROR, message: "contextType must be one of: lesson, code, forum, dashboard, instructor, general", field: contextType }
+ *       401: { $ref: '#/components/responses/CopilotUnauthorized' }
+ *       403: { $ref: '#/components/responses/CopilotForbidden' }
+ *       404: { description: Lesson not found }
+ *       429: { $ref: '#/components/responses/CopilotRateLimited' }
+ *       503: { $ref: '#/components/responses/CopilotUnavailable' }
  */
-router.post("/chat", ...gate, rateLimit("chat", byUser), validate(chatSchema), async (req, res) => {
+router.post("/chat", ...gate, rateLimit((req) => chatLimiterFor(req.lmsUser), byUser), validate(chatSchema), async (req, res) => {
     const requestId = crypto.randomUUID();
     const session = req.input.sessionId || crypto.randomUUID();
+    const tier = tierOf(req.lmsUser);
+    res.setHeader("X-Copilot-Tier", tier);
     const controller = new AbortController();
     res.on("close", () => { if (!res.writableEnded) controller.abort(); });
 
@@ -162,15 +248,16 @@ router.post("/chat", ...gate, rateLimit("chat", byUser), validate(chatSchema), a
             res.setHeader("X-Request-Id", requestId);
             res.setHeader("X-Token-Count", String(result.tokenCount));
             res.setHeader("X-Latency-Ms", String(result.latencyMs));
-            return res.json({ success: true, data: { ...result, sessionId: session, requestId } });
+            return res.json({ success: true, data: { ...result, sessionId: session, requestId, tier } });
         } catch (error) {
             return sendError(res, error);
         }
     }
 
-    // Context errors (404/403) should be plain HTTP errors, so resolve the
-    // context-dependent part lazily: headers are only sent with the first event.
+    // Context errors (404/403) should be plain HTTP errors, so headers are
+    // only sent with the first event.
     let headersSent = false;
+    const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const openStream = () => {
         if (headersSent) return;
         headersSent = true;
@@ -182,9 +269,8 @@ router.post("/chat", ...gate, rateLimit("chat", byUser), validate(chatSchema), a
             "X-Request-Id": requestId,
             Trailer: "X-Token-Count, X-Latency-Ms, X-First-Token-Ms",
         });
-        send("meta", { requestId, sessionId: session, contextType: req.input.contextType });
+        send("meta", { requestId, sessionId: session, contextType: req.input.contextType, tier });
     };
-    const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
     try {
         const result = await copilot.streamAnswer({
@@ -219,46 +305,74 @@ router.post("/chat", ...gate, rateLimit("chat", byUser), validate(chatSchema), a
  * @swagger
  * /api/copilot/hint:
  *   post:
- *     summary: Get a hint for a coding exercise (never a full solution)
+ *     summary: Get a hint for a playground coding exercise (guidance only, never a full solution)
  *     tags: [Copilot]
  *     security:
  *       - bearerAuth: []
  *     description: |
- *       Returns guidance only. Any code block longer than 3 lines is removed
- *       from the hint (`redacted: true`). Rate limited to 5 hints per 10 minutes
- *       per `sessionId`.
+ *       **RBAC:** `copilot:access`. **Rate limit:** 5 hints per hint session.
+ *       A session is `sessionId` when sent, otherwise the exercise (`questionContext`).
+ *
+ *       Languages: python, javascript, java, cpp (aliases js, py, c++ accepted).
+ *       Any code block longer than 3 lines, and any unfenced function, method
+ *       or program definition, is removed from the hint (`redacted: true`).
+ *       Every hint is logged with `ai_assisted` metadata (no code or hint text stored).
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             type: object
- *             required: [code, sessionId]
+ *             required: [codeSnippet, language]
  *             properties:
- *               code: { type: string, example: "for i in range(1, len(nums)):\n    total += nums[i]" }
- *               errorOutput: { type: string, example: "AssertionError: expected 6, got 5" }
- *               question: { type: string, example: "Return the sum of the list." }
- *               language: { type: string, example: python }
- *               sessionId: { type: string, example: "challenge-7" }
+ *               codeSnippet: { type: string, maxLength: 20000, example: "for i in range(1, len(nums)):\n    total += nums[i]" }
+ *               errorOutput: { type: string, maxLength: 5000, example: "AssertionError: expected 6, got 5" }
+ *               questionContext: { type: string, maxLength: 4000, example: "Return the sum of the list." }
+ *               language: { type: string, enum: [python, javascript, java, cpp], example: python }
+ *               sessionId: { type: string, pattern: "^[A-Za-z0-9_-]+$", maxLength: 64, example: "challenge-7" }
  *     responses:
  *       200:
  *         description: Hint
+ *         headers:
+ *           X-Latency-Ms: { schema: { type: integer } }
+ *           X-Token-Count: { schema: { type: integer } }
+ *           X-Hints-Remaining: { description: Hints left in this session, schema: { type: integer } }
  *         content:
  *           application/json:
- *             example: { success: true, data: { hint: "Check where your loop starts: is the first element included?", redacted: false, tokenCount: 18, latencyMs: 950 } }
- *       400: { description: Invalid input }
- *       401: { description: Missing or invalid token }
- *       403: { description: Role lacks copilot:access }
- *       429: { description: Hint limit for this session exceeded }
+ *             example: { success: true, data: { hint: "Check where your loop starts: is the first element included?", redacted: false, guidanceOnly: true, language: python, hintsUsed: 1, hintsRemaining: 4, ai_assisted: true, tokenCount: 18, latencyMs: 950 } }
+ *       400:
+ *         description: Invalid input, e.g. unsupported language
+ *         content:
+ *           application/json:
+ *             example: { success: false, code: VALIDATION_ERROR, message: "language must be one of: python, javascript, java, cpp", field: language }
+ *       401: { $ref: '#/components/responses/CopilotUnauthorized' }
+ *       403: { $ref: '#/components/responses/CopilotForbidden' }
+ *       429: { $ref: '#/components/responses/CopilotRateLimited' }
+ *       503: { $ref: '#/components/responses/CopilotUnavailable' }
  */
-router.post("/hint", ...gate, validate(hintSchema), rateLimit("hint", bySession), async (req, res) => {
+router.post("/hint", ...gate, validate(hintSchema), rateLimit(() => limiters.hint, (req) => `user:${req.lmsUser.id}:hint:${hintSessionOf(req)}`), async (req, res) => {
     const controller = new AbortController();
     res.on("close", () => { if (!res.writableEnded) controller.abort(); });
+    const hintSession = hintSessionOf(req);
+    const hintsRemaining = req.rateLimit.remaining;
     try {
         const result = await copilot.generateHint({ ...req.input, signal: controller.signal });
+        aiAssistLog.record({
+            feature: "playground_hint",
+            userId: req.lmsUser.id,
+            sessionId: hintSession,
+            language: result.language,
+            redacted: result.redacted,
+            tokenCount: result.tokenCount,
+            latencyMs: result.latencyMs,
+        });
         res.setHeader("X-Latency-Ms", String(result.latencyMs));
+        res.setHeader("X-Hints-Remaining", String(hintsRemaining));
         if (result.tokenCount !== null) res.setHeader("X-Token-Count", String(result.tokenCount));
-        return res.json({ success: true, data: result });
+        return res.json({
+            success: true,
+            data: { ...result, sessionId: hintSession, hintsUsed: limiters.hint.limit - hintsRemaining, hintsRemaining, ai_assisted: true },
+        });
     } catch (error) {
         return sendError(res, error);
     }
@@ -268,14 +382,16 @@ router.post("/hint", ...gate, validate(hintSchema), rateLimit("hint", bySession)
  * @swagger
  * /api/copilot/generate:
  *   post:
- *     summary: Generate an instructor content draft (Instructor/Admin)
+ *     summary: Generate a structured content draft for instructors (MCQ, prompt or outline)
  *     tags: [Copilot]
  *     security:
  *       - bearerAuth: []
  *     description: |
- *       Requires role Instructor or Admin in addition to `copilot:access`.
- *       Output is always tagged `aiDrafted: true` for review before saving.
- *       Rate limited to 10 per minute per user.
+ *       **RBAC:** `copilot:access` and role Instructor or Admin. **Rate limit:** 10 req/min per user.
+ *
+ *       Returns a structured JSON draft for review (`aiDrafted: true`). If the
+ *       model does not return valid JSON, `structured` is false, `draft` is
+ *       null and the text is in `raw`.
  *     requestBody:
  *       required: true
  *       content:
@@ -284,32 +400,43 @@ router.post("/hint", ...gate, validate(hintSchema), rateLimit("hint", bySession)
  *             type: object
  *             required: [topic, contentType]
  *             properties:
- *               topic: { type: string, example: "Introduction to REST APIs" }
- *               contentType: { type: string, enum: [lesson, quiz, summary, assignment], example: quiz }
+ *               topic: { type: string, minLength: 3, maxLength: 300, example: "Introduction to REST APIs" }
+ *               contentType: { type: string, enum: [mcq, prompt, outline], example: mcq }
+ *               additionalContext: { type: string, maxLength: 4000, example: "Audience: first-year students. Focus on HTTP verbs." }
  *     responses:
  *       200:
- *         description: Draft
+ *         description: Structured draft with model, token usage and latency metadata
  *         content:
  *           application/json:
- *             example: { success: true, data: { draft: "1. What does REST stand for? ...", contentType: quiz, aiDrafted: true, tokenCount: 410, latencyMs: 5200 } }
- *       400: { description: Invalid input }
- *       401: { description: Missing or invalid token }
- *       403: { description: Not an Instructor/Admin, or role lacks copilot:access }
- *       429: { description: Rate limit exceeded }
+ *             examples:
+ *               mcq:
+ *                 value: { success: true, data: { contentType: mcq, structured: true, aiDrafted: true, draft: { title: "REST APIs: quick check", questions: [{ question: "Which HTTP verb creates a resource?", options: [GET, POST, DELETE, HEAD], answerIndex: 1, explanation: "POST creates a new resource." }] }, metadata: { model: gpt-4o-mini, tokenUsage: { promptTokens: 120, completionTokens: 410, totalTokens: 530 }, latencyMs: 5200 } } }
+ *               outline:
+ *                 value: { success: true, data: { contentType: outline, structured: true, aiDrafted: true, draft: { title: "REST APIs", sections: [{ heading: Introduction, points: ["What REST is"] }] }, metadata: { model: gpt-4o-mini, tokenUsage: { promptTokens: 110, completionTokens: 260, totalTokens: 370 }, latencyMs: 3100 } } }
+ *       400:
+ *         description: Invalid input. An unknown contentType lists the allowed types.
+ *         content:
+ *           application/json:
+ *             example: { success: false, code: VALIDATION_ERROR, message: "contentType must be one of: mcq, prompt, outline", field: contentType, allowedTypes: [mcq, prompt, outline] }
+ *       401: { $ref: '#/components/responses/CopilotUnauthorized' }
+ *       403:
+ *         description: Not an Instructor/Admin, or role lacks copilot:access
+ *       429: { $ref: '#/components/responses/CopilotRateLimited' }
+ *       503: { $ref: '#/components/responses/CopilotUnavailable' }
  */
 router.post(
     "/generate",
     ...gate,
     authorizeRoles("Admin", "Instructor"),
-    rateLimit("generate", byUser),
-    validate(generateSchema),
+    rateLimit(() => limiters.generate, byUser),
+    validate(generateSchema, (issue) => (issue.path[0] === "contentType" ? { allowedTypes: copilot.DRAFT_TYPES } : {})),
     async (req, res) => {
         const controller = new AbortController();
         res.on("close", () => { if (!res.writableEnded) controller.abort(); });
         try {
             const result = await copilot.generateDraft({ ...req.input, signal: controller.signal });
-            res.setHeader("X-Latency-Ms", String(result.latencyMs));
-            if (result.tokenCount !== null) res.setHeader("X-Token-Count", String(result.tokenCount));
+            res.setHeader("X-Latency-Ms", String(result.metadata.latencyMs));
+            if (result.metadata.tokenUsage.completionTokens !== null) res.setHeader("X-Token-Count", String(result.metadata.tokenUsage.completionTokens));
             return res.json({ success: true, data: result });
         } catch (error) {
             return sendError(res, error);
