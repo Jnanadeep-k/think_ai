@@ -1,32 +1,29 @@
 import type { LearningApiClient } from './client';
 import { createMockApiClient } from './mockClient';
-import { createLiveLearningClient } from './liveLearningClient';
+import { createLiveApiClient } from './liveClient';
 
 export type { LearningApiClient } from './client';
 export type { CommunityApiClient, CommunityApiMethod } from './client';
 export { createMockApiClient } from './mockClient';
 export type { MockApiClient, MockApiOptions } from './mockClient';
 export { createCommunityClient } from './communityClient';
-export { createLiveLearningClient } from './liveLearningClient';
+export { createLiveApiClient } from './liveClient';
 export { API_BASE_URL, ApiError } from './http';
 
 /**
- * Which data source backs the app:
- *   - "live" (default): learner data from the backend LMS API; forum,
- *     notifications, checkout and payments via communityClient (also live).
- *   - "mock": seeded fixtures for every learner method. Used by tests (Jest
- *     sets NODE_ENV=test) or by setting EXPO_PUBLIC_DATA_SOURCE=mock.
+ * The single active data source for the app.
+ *
+ * Mobile builds use the backend client. Fixtures are enabled only for Jest or
+ * when a developer explicitly opts in with EXPO_PUBLIC_USE_MOCK_API=true.
+ * This keeps demos deterministic without shipping mock data as production data.
  */
-const useMockData =
-  process.env.EXPO_PUBLIC_DATA_SOURCE === 'mock' || process.env.NODE_ENV === 'test';
+const useMockClient =
+  process.env.NODE_ENV === 'test' ||
+  process.env.EXPO_PUBLIC_USE_MOCK_API === 'true';
 
-/**
- * The single active data source for the app. Screens, components and hooks
- * depend only on `LearningApiClient`, never on a transport.
- */
-let activeClient: LearningApiClient = useMockData
+let activeClient: LearningApiClient = useMockClient
   ? createMockApiClient()
-  : createLiveLearningClient(createMockApiClient());
+  : createLiveApiClient();
 
 export function getApiClient(): LearningApiClient {
   return activeClient;
