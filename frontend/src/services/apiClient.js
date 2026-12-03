@@ -1,9 +1,9 @@
-import api from "../api/axios";
+import axios from "axios";
 
 /*
  * The single HTTP client for the Thinkz backend.
  *
- * - Base URL: VITE_API_BASE_URL (absolute), else http://localhost:5000/api.
+ * - Base URL: VITE_API_BASE_URL when configured, otherwise same-origin /api.
  * - Sends the login JWT as `Authorization: Bearer <token>`.
  * - On 401 (expired/invalid session) clears the session and goes to /login.
  *
@@ -12,10 +12,7 @@ import api from "../api/axios";
  * calls go through backend endpoints such as /api/voice and /api/payments.
  */
 
-const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
-export const API_BASE_URL = configuredApiBaseUrl?.startsWith('http')
-  ? configuredApiBaseUrl.replace(/\/+$/, '')
-  : 'http://localhost:5000/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '') || '/api';
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -39,7 +36,6 @@ apiClient.interceptors.request.use((config) => {
   }
   return config
 })
-const apiClient = api;
 
 // Login/register failures are normal 401/400s and must reach the form.
 const isAuthAttempt = (url = '') => /\/auth\/(login|register)$/.test(url)

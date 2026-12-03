@@ -9,16 +9,8 @@ const initialState = {
 
 export const fetchMyEnrollments = createAsyncThunk(
   'enrollments/fetchMine',
-  async (studentEmail, { rejectWithValue }) => {
+  async (_, { rejectWithValue }) => {
     try {
-      // Server already scopes this list to the signed-in user; the email
-      // filter is kept as a defensive check.
-      const response = await getMyEnrollments();
-      const all = response.data?.data || [];
-      const mine = all.filter(
-        (e) => e.studentEmail?.toLowerCase() === studentEmail.toLowerCase()
-      );
-      return mine;
       const response = await getMyEnrollments();
       return response.data?.data || [];
     } catch (err) {

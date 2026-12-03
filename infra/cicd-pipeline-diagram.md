@@ -22,8 +22,9 @@ sequenceDiagram
     Dev->>GH: git push / merge PR to main
     GH->>CI: Trigger Thinkz AI CI
     CI->>CI: Backend lint & CI tests (Node 20)
+    CI->>CI: Copilot Integration Tests (needs backend-quality, blocks deploy on fail)
     CI->>CI: Frontend lint, tests & build (Node 22)
-    CI->>CI: Docker build (<400MB & non-root check)
+    CI->>CI: Docker Buildx with GHA LLM/SDK layer cache (<400MB & non-root check)
 
     alt CI Fails
         CI-->>Dev: Pipeline stops (Production untouched)
@@ -53,9 +54,10 @@ sequenceDiagram
 
 | Workflow File | Trigger | Purpose |
 |---|---|---|
-| `.github/workflows/ci.yml` | Push & PR to `main`, manual dispatch | Runs Backend Quality, Frontend Quality, and Backend Docker Build checks (`<400 MB`, non-root user) |
-| `.github/workflows/ecr-publish.yml` | Automatic on `Thinkz AI CI` success on `main` push, or manual dispatch | Assumes AWS OIDC role (`ThinkzAI-GitHub-ECR-Push`), pushes image to ECR, and deploys to EC2 via SSH |
+| `.github/workflows/ci.yml` | Push & PR to `main`, manual dispatch | Runs Backend Quality, `copilot-integration-test` (blocks deploy on failure), Frontend Quality, and cached Backend Docker Build checks (`<400 MB`, non-root user, `<15 min` end-to-end) |
+| `.github/workflows/ecr-publish.yml` | Automatic on `Thinkz AI CI` success on `main` push, or manual dispatch | Assumes AWS OIDC role (`ThinkzAI-GitHub-ECR-Push`), builds with GHA LLM/SDK layer cache, pushes SHA + `copilot-v1` tags to ECR, and deploys to EC2 via SSH |
 | `.github/workflows/aws-auth-check.yml` | Manual dispatch | Verifies GitHub OIDC → AWS IAM connectivity |
+| `mobile/eas.json` (`copilot-preview`) | `eas build --profile copilot-preview --platform android` | Builds Android preview APK targeting staging API (`https://40.192.27.248/api`) with Copilot enabled |
 
 ---
 
