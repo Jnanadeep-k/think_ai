@@ -1,6 +1,6 @@
-import type { ViewInstance } from "react-native";
 import { useCertificate } from "@/hooks/useCertificate";
 import { useCertificatePreview } from '@/hooks/useCertificatePreview';
+import type { ElementRef } from "react";
 import { useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { captureRef } from "react-native-view-shot";
@@ -15,13 +15,14 @@ import {
 } from "../certificateShare";
 import { PdfPreview } from "../PdfPreview";
 import type { Certificate } from '../types';
-import { Card, LoadState, Message, Screen, styles } from "../ui";
+import { Card, LoadState, Message, Screen, useLmsStyles } from "../ui";
 export function CertificateScreen({ route }: ScreenProps<"LmsCertificate">) {
+  const styles = useLmsStyles();
   const resource = useCertificate(route.params.certificateId);
   const cert = resource.data;
   const document = useCertificatePreview(cert);
   const [issuedPng, setIssuedPng] = useState<{ owner: Certificate; uri: string } | null>(null);
-  const preview = useRef<ViewInstance>(null);
+  const preview = useRef<ElementRef<typeof View>>(null);
   const [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   async function action(fn: () => Promise<unknown>) {

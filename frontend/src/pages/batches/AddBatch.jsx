@@ -19,10 +19,6 @@ function AddBatch() {
     status: "ACTIVE",
   });
 
-  useEffect(() => {
-    loadCourses();
-  }, []);
-
   const loadCourses = async () => {
     try {
       const response = await getCourses("", 1, 100); // pull enough for a dropdown
@@ -40,6 +36,11 @@ function AddBatch() {
       toast.error("Failed to load courses", { theme: "dark" });
     }
   };
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadCourses();
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

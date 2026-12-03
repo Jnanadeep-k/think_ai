@@ -22,10 +22,6 @@ function AddEnrollment() {
     enrollmentStatus: "ENROLLED",
   });
 
-  useEffect(() => {
-    loadBatches();
-  }, []);
-
   const loadBatches = async () => {
     try {
       setLoadingBatches(true);
@@ -38,6 +34,11 @@ function AddEnrollment() {
       setLoadingBatches(false);
     }
   };
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadBatches();
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
