@@ -112,8 +112,9 @@ sudo docker exec "$CID" node -e 'const jwt=require("jsonwebtoken"),db=require(".
 ## 5. Cost Spike Investigation Steps
 
 **CloudWatch Cost Dashboard:** `Thinkz-Copilot-Cost` (`ap-south-2`)  
-**Budget Alarms:** `Thinkz-Copilot-DailySpend-Warning-50USD` (\$50/day warning), `Thinkz-Copilot-DailySpend-Critical-100USD` (\$100/day critical)  
-**Weekly Report:** `infra/copilot-weekly-cost-lambda/index.js` (scheduled every Monday via EventBridge → SNS `Thinkz-Copilot-Ops-Alerts`)
+**SNS Ops Topic ARN:** `arn:aws:sns:ap-south-2:661609780373:Thinkz-Copilot-Ops-Alerts`  
+**Weekly Report Lambda ARN:** `arn:aws:lambda:ap-south-2:661609780373:function:Thinkz-Copilot-Weekly-Cost-Report` (EventBridge rule `Thinkz-Copilot-Weekly-Monday-Report`, `cron(0 9 ? * MON *)`, source in `infra/copilot-weekly-cost-lambda/index.js`)  
+**Budget Alarm Script:** `infra/setup-cloudwatch-monitoring.sh` (\$50/day warning, \$100/day critical)
 
 1. Open **CloudWatch → Dashboards → `Thinkz-Copilot-Cost`** and switch time range to `1d` / `1w` to identify which endpoint (`chat`, `generate`, or `hint`) caused the spike.
 2. Check **CloudWatch → `Thinkz-Copilot-Operations`** for abnormal `RequestCount`, `TokenUsage`, or `RateLimitTriggered` spikes.
