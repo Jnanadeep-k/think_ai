@@ -130,6 +130,12 @@ model AttendanceRecord {
 // USER
 // ====================================================
 
+// BUG_M03_003: admins deactivate accounts; INACTIVE users cannot sign in.
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
 model User {
   copilotInteractions CopilotInteraction[]
   copilotLessonActivities CopilotLessonActivity[]
@@ -137,9 +143,10 @@ model User {
   email     String   @unique
   password  String   @default("") // Added default
   name      String?
-  role      String   @default("Learner")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
+  role      String     @default("Learner")
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @default(now()) @updatedAt
 
   communityProfile CommunityUser?
 }
