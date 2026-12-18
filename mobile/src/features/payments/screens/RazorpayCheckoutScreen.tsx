@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 
@@ -88,6 +88,19 @@ export function RazorpayCheckoutScreen({ navigation, route }: ScreenProps<'Razor
     (request: { url: string }) => {
       if (isRazorpayDoneUrl(request.url)) {
         finish(request.url);
+        return false;
+      }
+      // UPI apps (Google Pay, PhonePe, Paytm, BHIM...) are opened through app
+      // links such as gpay://, upi:// or intent://. A WebView cannot load
+      // those, so hand them to Android; if no such app is installed, tell
+      // the learner to pick another method instead of showing a broken page.
+      if (!/^(https?|about|data|blob):/i.test(request.url)) {
+        Linking.openURL(request.url).catch(() =>
+          Alert.alert(
+            'UPI app not found',
+            'This UPI app is not installed on this device. Please choose Netbanking or Card instead.'
+          )
+        );
         return false;
       }
       return true;

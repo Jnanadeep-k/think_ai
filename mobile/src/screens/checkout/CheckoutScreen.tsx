@@ -258,10 +258,13 @@ export function CheckoutScreen({ navigation, route }: ScreenProps<'Checkout'>) {
                   <Text style={styles.sectionTitle}>
                     Pay with Razorpay{razorpay.mode === 'test' ? ' · TEST mode' : ''}
                   </Text>
-                  <Text style={styles.razorpayNote}>
-                    UPI, cards, netbanking and wallets. Charged at the course price.
+                  <Text style={styles.razorpayNote} testID="checkout-razorpay-note">
+                    {selectedPlan.price > 0
+                      ? 'UPI, cards, netbanking and wallets. Charged at the course price.'
+                      : 'This course is free, so no payment is needed. Choose a paid course above to pay with Razorpay.'}
                   </Text>
                   <AppButton
+                    disabled={!(selectedPlan.price > 0)}
                     onPress={() =>
                       navigation.navigate('RazorpayCheckout', {
                         courseId: selectedPlan.courseId,
@@ -269,7 +272,11 @@ export function CheckoutScreen({ navigation, route }: ScreenProps<'Checkout'>) {
                       })
                     }
                     testID="checkout-razorpay-pay"
-                    title={`Pay ${formatINR(selectedPlan.price)} with Razorpay`}
+                    title={
+                      selectedPlan.price > 0
+                        ? `Pay ${formatINR(selectedPlan.price)} with Razorpay`
+                        : 'Free course: no payment needed'
+                    }
                   />
                 </View>
               ) : null}
