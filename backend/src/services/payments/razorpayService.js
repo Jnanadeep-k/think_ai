@@ -22,6 +22,7 @@ const crypto = require("crypto");
 
 const prisma = require("../../../config/database");
 const enrollmentService = require("../../../services/enrollmentService");
+const { recordPayment } = require("./paymentLedgerService");
 
 const API_BASE = "https://api.razorpay.com/v1";
 
@@ -179,6 +180,10 @@ async function verifyPayment({ userId, orderId, paymentId, signature }) {
     }
 
     const result = await enrollPaidLearner({ userId, courseId: order.notes.courseId });
+    await recordPayment({
+        paymentId, orderId, userId, courseId: order.notes.courseId, courseTitle: order.notes.courseTitle,
+        email: order.notes.email, amount: order.amount, currency: order.currency, mode: config.mode,
+    });
     return {
         orderId,
         paymentId,
@@ -222,6 +227,10 @@ async function handleCallback(body = {}) {
     }
     const order = await razorpayRequest(`/orders/${encodeURIComponent(orderId)}`, {}, config);
     const result = await enrollPaidLearner({ userId: order?.notes?.userId, courseId: order?.notes?.courseId });
+    await recordPayment({
+        paymentId, orderId, userId: order.notes.userId, courseId: order.notes.courseId, courseTitle: order.notes.courseTitle,
+        email: order.notes.email, amount: order.amount, currency: order.currency, mode: config.mode,
+    });
     return {
         status: "success",
         orderId,

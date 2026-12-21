@@ -25,6 +25,7 @@ const db = {
     users: { 7: { id: 7, email: "learner@example.com", name: "Demo Learner" }, 8: { id: 8, email: "other@example.com", name: "Other" } },
     courses: { 1: { id: 1, title: "Paid course", price: 499, status: "ACTIVE" }, 2: { id: 2, title: "Free course", price: 0, status: "ACTIVE" } },
     enrollments: [],
+    payments: [],
 };
 const razorpayOrders = new Map();
 const calls = [];
@@ -35,6 +36,7 @@ function installStubs() {
         courseFind: prisma.course.findUnique,
         enrollFindFirst: prisma.enrollment.findFirst,
         batchFindMany: prisma.batch.findMany,
+        paymentUpsert: prisma.payment.upsert,
         createEnrollment: enrollmentService.createEnrollment,
         fetch: global.fetch,
     };
@@ -43,6 +45,14 @@ function installStubs() {
     prisma.enrollment.findFirst = async ({ where }) =>
         db.enrollments.find((e) => e.studentEmail === where.studentEmail.equals && e.courseId === where.batch.courseId) || null;
     prisma.batch.findMany = async ({ where }) => [{ id: 100 + where.courseId, capacity: 30, _count: { enrollments: 0 } }];
+    // J4: verified payments are recorded once per providerPaymentId.
+    prisma.payment.upsert = async ({ where, create }) => {
+        const found = db.payments.find((p) => p.providerPaymentId === where.providerPaymentId);
+        if (found) return found;
+        const row = { id: db.payments.length + 1, ...create };
+        db.payments.push(row);
+        return row;
+    };
     enrollmentService.createEnrollment = async (data) => {
         const row = { id: db.enrollments.length + 1, ...data, courseId: data.batchId - 100 };
         db.enrollments.push(row);
@@ -73,6 +83,7 @@ function installStubs() {
         prisma.course.findUnique = saved.courseFind;
         prisma.enrollment.findFirst = saved.enrollFindFirst;
         prisma.batch.findMany = saved.batchFindMany;
+        prisma.payment.upsert = saved.paymentUpsert;
         enrollmentService.createEnrollment = saved.createEnrollment;
         global.fetch = saved.fetch;
     };
@@ -320,4 +331,20 @@ test("TC-RZP-12: payment.captured webhook enrolls in the database once; duplicat
         assert.equal(dup.duplicate, true);
         assert.equal(db.enrollments.length, 1);
     });
+});
+
+test("TC-RZP-16 (J4): a verified payment is recorded once for the dashboard, in paise", async () => {
+    setKeys(true);
+    const before = db.payments.length;
+    const order = await razorpay.createOrder({ userId: 7, courseId: 1 });
+    const orderId = order.orderId || order.id;
+    const args = { userId: 7, orderId, paymentId: "pay_LEDGER1", signature: sign(orderId, "pay_LEDGER1") };
+    await razorpay.verifyPayment(args);
+    await razorpay.verifyPayment(args);
+    const rows = db.payments.filter((p) => p.providerPaymentId === "pay_LEDGER1");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].amount, 49900);
+    assert.equal(rows[0].courseId, 1);
+    assert.equal(rows[0].status, "CAPTURED");
+    assert.equal(db.payments.length, before + 1);
 });

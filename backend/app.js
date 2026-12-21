@@ -284,6 +284,9 @@ app.use("/api/audit-logs", auditLogRoutes);
 
 app.use("/api/analytics", analyticsRoutes);
 
+// J4: admin dashboard metrics (revenue, active learners, approvals, trend, activity).
+app.use("/api/dashboard", require("./routes/dashboardRoutes"));
+
 app.use("/api/notifications", notificationPreferenceRoutes);
 
 app.use("/api/demo", demoRoutes);
