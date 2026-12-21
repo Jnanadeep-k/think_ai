@@ -49,7 +49,11 @@ function installLms(app) {
       // course catalog router hides drafts and lesson content itself.
       (req.method === "GET" &&
         /^\/courses\/(?:search|\d+\/modules(?:\/\d+(?:\/lessons(?:\/\d+)?)?)?)\/?$/.test(req.path)) ||
-      (req.method === "GET" && req.path.startsWith("/certificates/verify/"))
+      (req.method === "GET" && req.path.startsWith("/certificates/verify/")) ||
+      // J10: learners read their own enrollments and sync their own payments;
+      // the enrollment API checks ownership. Writes stay Admin-only there.
+      (req.method === "GET" && /^\/enrollments(?:\/\d+|\/user\/\d+)?\/?$/.test(req.path)) ||
+      (req.method === "POST" && /^\/enrollments\/sync\/?$/.test(req.path))
     )
       return next();
     // These legacy learner routes enforce identity + enrollment/attempt ownership
