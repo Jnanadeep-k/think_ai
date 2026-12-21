@@ -21,4 +21,21 @@ function isDemoAuthEnabled() {
     return process.env.ALLOW_DEMO_AUTH === "true";
 }
 
-module.exports = { TOKEN_ALGORITHM, getTokenSecret, isDemoAuthEnabled };
+/**
+ * Verifies a user access token and rejects tokens revoked by logout (J7).
+ * Throws on an invalid, expired or revoked token; returns the claims otherwise.
+ * @param {string} token
+ * @param {string} [secret]
+ */
+function verifyAccessToken(token, secret = getTokenSecret()) {
+    const jwt = require("jsonwebtoken");
+    const claims = jwt.verify(token, secret, { algorithms: [TOKEN_ALGORITHM] });
+    if (claims && claims.jti && require("../services/accessTokenRevocation").isRevoked(claims.jti)) {
+        const error = new Error("Token has been revoked");
+        error.name = "TokenRevokedError";
+        throw error;
+    }
+    return claims;
+}
+
+module.exports = { TOKEN_ALGORITHM, getTokenSecret, isDemoAuthEnabled, verifyAccessToken };
