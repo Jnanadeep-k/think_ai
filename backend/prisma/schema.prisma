@@ -1041,3 +1041,24 @@ model CopilotInteraction {
   @@index([createdAt])
   @@index([userId, createdAt])
 }
+
+// J4: one row per verified payment, so the admin dashboard can report revenue.
+// providerPaymentId is unique, so recording the same payment twice is a no-op.
+model Payment {
+  id                Int      @id @default(autoincrement())
+  provider          String   @default("razorpay")
+  providerPaymentId String   @unique
+  orderId           String?
+  userId            Int?
+  courseId          Int?
+  courseTitle       String?
+  email             String?
+  amount            Int      // smallest currency unit (paise)
+  currency          String   @default("INR")
+  status            String   @default("CAPTURED")
+  mode              String?  // "test" or "live"
+  createdAt         DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+}
