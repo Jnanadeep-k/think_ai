@@ -164,7 +164,9 @@ const swaggerOptions = {
     },
 
     apis: [
-        "./routes/*.js"
+        "./routes/*.js",
+        // Payment routes live under src/ (Razorpay checkout + webhooks).
+        "./src/routes/paymentRoutes.js"
     ]
 };
 
@@ -281,6 +283,9 @@ app.use("/api/studio", studioRoutes);
 app.use("/api/audit-logs", auditLogRoutes);
 
 app.use("/api/analytics", analyticsRoutes);
+
+// J4: admin dashboard metrics (revenue, active learners, approvals, trend, activity).
+app.use("/api/dashboard", require("./routes/dashboardRoutes"));
 
 app.use("/api/notifications", notificationPreferenceRoutes);
 
