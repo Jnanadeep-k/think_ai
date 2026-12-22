@@ -135,6 +135,14 @@ stub("paymentWebhookEvent", "create", async ({ data }) => {
 });
 stub("paymentWebhookEvent", "findUnique", async ({ where }) => byWhere(events, where.provider_eventId));
 stub("paymentWebhookEvent", "update", async ({ where, data }) => Object.assign(events.find((e) => e.id === where.id), data));
+// J13: payment notifications stay in memory too (no real database calls).
+const notes = [];
+stub("userNotificationPreference", "findUnique", async () => null);
+stub("userNotification", "create", async ({ data }) => {
+    const row = { id: notes.length + 1, readAt: null, createdAt: new Date(), ...data };
+    notes.push(row);
+    return row;
+});
 
 const savedEnroll = enrollmentApi.enroll;
 let seatsLeft = Infinity;
@@ -193,6 +201,11 @@ test.after(() => {
 let base;
 let server;
 test.before(async () => {
+    // config/database prints "Prisma Connected" once its connect attempt ends.
+    // Let that finish before any test output, so the two never interleave
+    // (the runner reported "Unable to deserialize cloned data" when they did).
+    await prisma.$connect().catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
     const app = express();
     app.use(express.json({ verify: (req, _res, buf) => { if (req.originalUrl.startsWith("/api/webhooks/")) req.rawBody = Buffer.from(buf); } }));
     app.use("/api/payments", paymentApi.router);
@@ -313,6 +326,11 @@ test("TC-J12-07: a verified Razorpay payment.captured marks the order paid and u
     assert.equal(order.enrollmentId, enrollment.id);
     assert.equal(payments.find((p) => p.providerPaymentId === "pay_J12A").amount, 374925);
     assert.deepEqual(redemptions.map((x) => x.code), ["WELCOME25"]);
+    // J13: the learner gets an in-app "payment received" notification.
+    const note = notes.find((n) => n.type === "payment.succeeded" && n.userId === LEE);
+    assert.ok(note, "payment notification created");
+    assert.equal(note.category, "paymentAlerts");
+    assert.match(note.message, /3749\.25/);
 });
 
 test("TC-J12-08: the same event id is processed once; a second event for a paid order changes nothing", async () => {
@@ -454,6 +472,9 @@ test("TC-J12-19: a full refund removes course access; a second refund is refused
     assert.equal(r.body.accessRevoked, true);
     assert.equal(payments.find((p) => p.providerPaymentId === "pay_J12A").status, "REFUNDED");
     assert.equal(enrollments.find((e) => e.email === "lee@x.test" && e.courseId === 1).courseAccess, false);
+    const refundNote = notes.findLast((n) => n.type === "payment.refunded" && n.userId === LEE);
+    assert.ok(refundNote, "refund notification created");
+    assert.match(refundNote.message, /access to this course has ended/);
     const more = await call("POST", "/payments/refund", { as: ADMIN, body: { paymentId: "pay_J12A" }, headers: { "Idempotency-Key": "refund-lee-more-1" } });
     assert.equal(more.body.code, "ALREADY_REFUNDED");
     const status = await call("GET", "/payments/pay_J12A/status", { as: LEE });

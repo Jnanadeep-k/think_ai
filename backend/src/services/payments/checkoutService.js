@@ -14,6 +14,7 @@ const discountService = require("./discountService");
 const { recordPayment } = require("./paymentLedgerService");
 const { ProviderError, getProvider, providers } = require("./paymentProviders");
 const enrollmentApi = require("../../../services/enrollmentApiService");
+const notifications = require("../../../services/notificationApiService");
 
 const CURRENCY = "INR";
 
@@ -231,6 +232,17 @@ async function markPaid({ provider, providerOrderId, providerPaymentId, amount, 
         where: { id: order.id },
         data: { enrollmentId: access.enrollmentId, failureReason: access.failureReason || null },
     });
+    // J13: best effort, never blocks the payment.
+    await notifications.notify(order.userId, {
+        category: "paymentAlerts",
+        type: "payment.succeeded",
+        title: "Payment received",
+        message: access.enrollmentId
+            ? `Your payment of ₹${(order.amount / 100).toFixed(2)} for "${order.courseTitle || "your course"}" was successful. You now have access.`
+            : `Your payment of ₹${(order.amount / 100).toFixed(2)} for "${order.courseTitle || "your course"}" was received. Our team will confirm your seat shortly.`,
+        link: order.courseId ? `/courses/${order.courseId}` : null,
+        data: { paymentOrderId: order.id, courseId: order.courseId, amount: order.amount, currency: order.currency },
+    });
     return { tracked: true, order: updated, enrollmentId: access.enrollmentId, failureReason: access.failureReason || null };
 }
 
@@ -354,6 +366,16 @@ async function refund(admin, { paymentId, amount, reason }, idempotencyKey) {
         prisma.payment.update({ where: { id: payment.id }, data: { status: fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED" } }),
     ]);
     const accessRevoked = fullyRefunded ? await revokeAccess(payment) : 0;
+    if (payment.userId) {
+        await notifications.notify(payment.userId, {
+            category: "paymentAlerts",
+            type: fullyRefunded ? "payment.refunded" : "payment.partially_refunded",
+            title: fullyRefunded ? "Refund issued" : "Partial refund issued",
+            message: `A refund of ₹${(refundAmount / 100).toFixed(2)} for "${payment.courseTitle || "your course"}" has been issued.${accessRevoked > 0 ? " Your access to this course has ended." : ""}`,
+            link: null,
+            data: { paymentId: payment.id, refundId: row.id, amount: refundAmount },
+        });
+    }
     return { refund: refundView(updatedRefund), replayed: false, fullyRefunded, accessRevoked: accessRevoked > 0, remaining: remaining - refundAmount };
 }
 

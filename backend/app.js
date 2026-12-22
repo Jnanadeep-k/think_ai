@@ -305,6 +305,14 @@ app.use("/api/analytics", analyticsRoutes);
 // J4: admin dashboard metrics (revenue, active learners, approvals, trend, activity).
 app.use("/api/dashboard", require("./routes/dashboardRoutes"));
 
+// J13 notification APIs. /api/v1 always needs a signed-in user; on /api the
+// J13 router only takes signed-in LMS callers and numeric ids, everything else
+// falls through to the older preference/forum routers unchanged.
+const notificationApi = require("./routes/notificationApiRoutes");
+app.use("/api/v1/notifications", notificationApi.v1Router);
+app.use("/api/notifications", notificationApi.sharedRouter);
+app.use("/api/v1/users", notificationApi.usersRouter);
+app.use("/api/users", notificationApi.usersRouter);
 app.use("/api/notifications", notificationPreferenceRoutes);
 
 app.use("/api/demo", demoRoutes);
