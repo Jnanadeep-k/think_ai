@@ -236,7 +236,11 @@ app.get("/api/health", (req, res) => {
 require("./lms").installLms(app);
 
 app.use("/api/auth", authRoutes);
-app.use("/api/sessions", sessionRoutes);
+// J8: session routes declare "/sessions/..." paths, so mount at /api/v1 and /api
+// (served as /api/v1/sessions/... and /api/sessions/...). Previously this was
+// mounted at /api/sessions, which produced /api/sessions/sessions/... URLs.
+app.use("/api/v1", sessionRoutes);
+app.use("/api", sessionRoutes);
 // RBAC matrix admin API (J-04). Mounted before the other /api/admin routers.
 app.use("/api/admin/rbac", require("./routes/adminRbacRoutes"));
 app.use("/api/admin", adminUsersRoutes);
@@ -275,8 +279,6 @@ app.use("/api/ta", taRoutes);
 app.use("/api/instructor-controls", instructorControlRoutes);
 
 app.use("/api/code", codeExecutionRoutes);
-
-app.use("/api/sessions", sessionRoutes);
 
 app.use("/api/studio", studioRoutes);
 

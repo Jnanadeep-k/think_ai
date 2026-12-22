@@ -774,6 +774,12 @@ model LiveSession {
   status    String   @default("live")
   scheduledAt DateTime?
   startedAt DateTime @default(now())
+  // J8: session lifecycle and Jibri recording
+  description      String?
+  durationMinutes  Int?
+  endedAt          DateTime?
+  recordingUrl     String?
+  recordingReadyAt DateTime?
 
   attendees LiveAttendee[]
   messages  LiveMessage[]
