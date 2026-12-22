@@ -315,6 +315,15 @@ app.use("/api/v1/users", notificationApi.usersRouter);
 app.use("/api/users", notificationApi.usersRouter);
 app.use("/api/notifications", notificationPreferenceRoutes);
 
+// J14 forum APIs on the Postgres community tables. /api/forum is shared with the
+// community router, which in local mock mode serves an in-memory demo forum, so
+// J14 takes /api/forum only when the community itself runs on Postgres.
+const forumApi = require("./routes/forumApiRoutes");
+app.use("/api/v1/forum", forumApi.v1Router);
+if (process.env.NODE_ENV === "production" || process.env.COMMUNITY_STORAGE === "postgres") {
+    app.use("/api/forum", forumApi.sharedRouter);
+}
+
 app.use("/api/demo", demoRoutes);
 
 // Voice (speech-to-text) proxy. Provider keys stay server-side.
