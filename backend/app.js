@@ -300,6 +300,11 @@ app.use("/api/studio", studioRoutes);
 
 app.use("/api/audit-logs", auditLogRoutes);
 
+// J20 analytics first (dashboard, course-performance, enrollment-trends,
+// student-engagement, copilot-usage); the older router keeps its own paths.
+const analyticsApiRoutes = require("./routes/analyticsApiRoutes");
+app.use("/api/v1/analytics", analyticsApiRoutes);
+app.use("/api/analytics", analyticsApiRoutes);
 app.use("/api/analytics", analyticsRoutes);
 
 // J4: admin dashboard metrics (revenue, active learners, approvals, trend, activity).
