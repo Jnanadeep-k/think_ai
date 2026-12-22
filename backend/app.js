@@ -20,6 +20,7 @@ const courseRoutes = require("./routes/courseRoutes");
 const courseCatalogRoutes = require("./routes/courseCatalogRoutes");
 const batchRoutes = require("./routes/batchRoutes");
 const enrollmentRoutes = require("./routes/enrollmentRoutes");
+const enrollmentApiRoutes = require("./routes/enrollmentApiRoutes");
 
 const moduleRoutes = require("./routes/moduleRoutes");
 const lessonRoutes = require("./routes/lessonRoutes");
@@ -260,6 +261,8 @@ app.use("/api/search", require("./src/routes/searchRoutes"));
 
 app.use("/api/batches", batchRoutes);
 
+// J10 enrollment API first; the legacy router keeps PUT /:id and its aliases.
+app.use("/api/enrollments", enrollmentApiRoutes);
 app.use("/api/enrollments", enrollmentRoutes);
 
 app.use("/api/modules", moduleRoutes);
