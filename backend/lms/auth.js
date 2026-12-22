@@ -1,4 +1,4 @@
-const jwt = require("jsonwebtoken");
+const { verifyAccessToken } = require("../config/authConfig");
 const { check } = require("./errors");
 function auth(db, env = process.env) {
   return async (req, res, next) => {
@@ -14,7 +14,7 @@ function auth(db, env = process.env) {
       check(token, 401, "AUTH_REQUIRED", "Please sign in to continue.");
       let claims;
       try {
-        claims = jwt.verify(token, secret, { algorithms: ["HS256"] });
+        claims = verifyAccessToken(token, secret);
       } catch {
         return res
           .status(401)

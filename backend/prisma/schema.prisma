@@ -145,10 +145,12 @@ model User {
   name      String?
   role      String     @default("Learner")
   status    UserStatus @default(ACTIVE)
+  emailVerifiedAt DateTime? // J7: set when the user opens the verification link
   createdAt DateTime   @default(now())
   updatedAt DateTime   @default(now()) @updatedAt
 
   communityProfile CommunityUser?
+  authTokens       AuthToken[]
 }
 
 // Community accounts are keyed by the existing LMS account id. Seeded legacy
@@ -1061,4 +1063,32 @@ model Payment {
 
   @@index([createdAt])
   @@index([status, createdAt])
+}
+
+// J7: refresh, password-reset and email-verification tokens. Only a SHA-256
+// hash of each token is stored, so a database leak cannot be replayed.
+model AuthToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String    // REFRESH | PASSWORD_RESET | EMAIL_VERIFY
+  tokenHash  String    @unique
+  familyId   String?   // refresh rotation chain; reuse revokes the family
+  expiresAt  DateTime
+  usedAt     DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, type])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+// J7: access tokens revoked by logout, kept until they would have expired.
+model RevokedAccessToken {
+  jti       String   @id
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
 }
