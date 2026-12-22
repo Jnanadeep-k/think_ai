@@ -103,7 +103,8 @@ app.use(
 
 app.use(morgan("dev", {
     // Local signed PDF capabilities must not be recorded in URL logs.
-    skip: req => /^\/api\/lms\/certificates\/\d+\/pdf(?:\?|$)/.test(req.originalUrl)
+    // J23: load balancer health polls (/health/live, /health/ready) would flood the log.
+    skip: req => /^\/api\/lms\/certificates\/\d+\/pdf(?:\?|$)/.test(req.originalUrl) || /^\/health\/(?:live|ready)(?:\?|$)/.test(req.originalUrl)
 }));
 
 // ============================================================
@@ -213,12 +214,8 @@ app.get("/", (req, res) => {
     });
 });
 
-app.get("/health", (req, res) => {
-    return res.status(200).json({
-        status: "ok",
-        service: "think-ai-backend"
-    });
-});
+// J23: /health (dependency report), /health/live and /health/ready (ALB).
+app.use(require("./routes/healthRoutes"));
 
 // Same payload server.js serves while starting; "healthy" once the app is up.
 // When the app is used without server.js (tests), the boot steps never run,
