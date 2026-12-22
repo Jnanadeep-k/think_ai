@@ -28,6 +28,7 @@ const lessonProgressRoutes = require("./routes/lessonProgressRoutes");
 
 const certificateRoutes = require("./routes/certificateRoutes");
 const assessmentRoutes = require("./routes/assessmentRoutes");
+const assessmentApiRoutes = require("./routes/assessmentApiRoutes");
 const codeExecutionRoutes = require("./routes/codeExecutionRoutes");
 const attendanceRoutes = require("./routes/attendanceRoutes");
 const taRoutes = require("./routes/taRoutes");
@@ -277,6 +278,8 @@ app.use("/api/certificates", certificateRoutes);
 // Prisma schema has no CertificateTemplate model, so every call would 500.
 // Mount it at /api/certificate-templates once that model + migration exist.
 
+// J11 questions/results/analytics first; CRUD stays in assessmentRoutes.
+app.use("/api/assessments", assessmentApiRoutes);
 app.use("/api/assessments", assessmentRoutes);
 
 app.use("/api/attendance", attendanceRoutes);

@@ -53,7 +53,9 @@ function installLms(app) {
       // J10: learners read their own enrollments and sync their own payments;
       // the enrollment API checks ownership. Writes stay Admin-only there.
       (req.method === "GET" && /^\/enrollments(?:\/\d+|\/user\/\d+)?\/?$/.test(req.path)) ||
-      (req.method === "POST" && /^\/enrollments\/sync\/?$/.test(req.path))
+      (req.method === "POST" && /^\/enrollments\/sync\/?$/.test(req.path)) ||
+      // J11: learners read their own results; the route checks enrollment.
+      (req.method === "GET" && /^\/assessments\/\d+\/results\/?$/.test(req.path))
     )
       return next();
     // These legacy learner routes enforce identity + enrollment/attempt ownership
