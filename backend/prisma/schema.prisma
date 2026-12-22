@@ -1065,10 +1065,90 @@ model Payment {
   currency          String   @default("INR")
   status            String   @default("CAPTURED")
   mode              String?  // "test" or "live"
+  // J12: refunds. status becomes PARTIALLY_REFUNDED or REFUNDED.
+  refundedAmount    Int      @default(0)
+  refunds           PaymentRefund[]
   createdAt         DateTime @default(now())
 
   @@index([createdAt])
   @@index([status, createdAt])
+}
+
+// J12: one row per checkout (Razorpay order or Stripe PaymentIntent). The
+// price and discount are decided on the server; the client never sends amounts.
+model PaymentOrder {
+  id                Int       @id @default(autoincrement())
+  provider          String    // razorpay | stripe
+  providerOrderId   String    @unique
+  idempotencyKey    String?
+  userId            Int
+  courseId          Int
+  courseTitle       String?
+  email             String
+  currency          String    @default("INR")
+  baseAmount        Int       // price before discount, smallest unit
+  discountCode      String?
+  discountAmount    Int       @default(0)
+  amount            Int       // amount charged
+  costCenter        String?
+  status            String    @default("CREATED") // CREATED | PAID | FAILED
+  providerPaymentId String?
+  failureReason     String?
+  enrollmentId      Int?
+  paidAt            DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+// J12: every webhook delivery, keyed by the provider's event id, so a retried
+// delivery is acknowledged but processed only once.
+model PaymentWebhookEvent {
+  id          Int       @id @default(autoincrement())
+  provider    String
+  eventId     String
+  type        String
+  status      String    @default("RECEIVED") // RECEIVED | PROCESSED | IGNORED | FAILED
+  error       String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, eventId])
+  @@index([receivedAt])
+}
+
+// J12: refunds against a recorded payment. idempotencyKey makes a retried
+// refund request return the first refund instead of refunding twice.
+model PaymentRefund {
+  id               Int      @id @default(autoincrement())
+  paymentId        Int
+  payment          Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  provider         String
+  providerRefundId String?  @unique
+  amount           Int
+  reason           String?
+  status           String   @default("PENDING") // PENDING | PROCESSED | FAILED
+  requestedBy      Int?
+  idempotencyKey   String   @unique
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([paymentId])
+}
+
+// J12: one row each time a discount code is used on a paid order, so maxUses
+// holds across restarts and servers.
+model DiscountRedemption {
+  id             Int      @id @default(autoincrement())
+  code           String
+  paymentOrderId Int      @unique
+  userId         Int
+  createdAt      DateTime @default(now())
+
+  @@index([code])
 }
 
 // J7: refresh, password-reset and email-verification tokens. Only a SHA-256

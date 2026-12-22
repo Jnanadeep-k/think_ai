@@ -37,6 +37,7 @@ function installStubs() {
         enrollFindFirst: prisma.enrollment.findFirst,
         batchFindMany: prisma.batch.findMany,
         paymentUpsert: prisma.payment.upsert,
+        paymentOrderFind: prisma.paymentOrder.findUnique,
         createEnrollment: enrollmentService.createEnrollment,
         fetch: global.fetch,
     };
@@ -53,6 +54,8 @@ function installStubs() {
         db.payments.push(row);
         return row;
     };
+    // J12: orders from /razorpay/order are not tracked checkouts.
+    prisma.paymentOrder.findUnique = async () => null;
     enrollmentService.createEnrollment = async (data) => {
         const row = { id: db.enrollments.length + 1, ...data, courseId: data.batchId - 100 };
         db.enrollments.push(row);
@@ -84,6 +87,7 @@ function installStubs() {
         prisma.enrollment.findFirst = saved.enrollFindFirst;
         prisma.batch.findMany = saved.batchFindMany;
         prisma.payment.upsert = saved.paymentUpsert;
+        prisma.paymentOrder.findUnique = saved.paymentOrderFind;
         enrollmentService.createEnrollment = saved.createEnrollment;
         global.fetch = saved.fetch;
     };

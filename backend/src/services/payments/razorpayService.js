@@ -163,6 +163,26 @@ async function enrollPaidLearner({ userId, courseId }) {
     return { enrollmentId: enrollment.id, alreadyEnrolled: false };
 }
 
+/**
+ * J12: orders created by POST /payments/intent are tracked in PaymentOrder.
+ * A verified checkout completes them the same way the webhook does (records
+ * the payment, uses the discount, unlocks course access). Returns null for
+ * orders created by the older /razorpay/order endpoint.
+ */
+async function completeTrackedOrder(orderId, paymentId, order) {
+    const checkout = require("./checkoutService");
+    const result = await checkout.markPaid({ provider: "razorpay", providerOrderId: orderId, providerPaymentId: paymentId, amount: order.amount, currency: order.currency });
+    if (!result.tracked) return null;
+    if (result.ignored) throw new RazorpayError(409, result.ignored, "This payment does not match its checkout.");
+    return {
+        checkoutId: result.order.id,
+        enrollmentId: result.order.enrollmentId,
+        alreadyEnrolled: Boolean(result.alreadyPaid),
+        courseAccess: Boolean(result.order.enrollmentId) && !result.order.failureReason,
+        ...(result.order.failureReason ? { failureReason: result.order.failureReason } : {}),
+    };
+}
+
 /** Verifies a completed checkout and enrolls the signed-in learner. */
 async function verifyPayment({ userId, orderId, paymentId, signature }) {
     const config = requireConfig();
@@ -179,7 +199,7 @@ async function verifyPayment({ userId, orderId, paymentId, signature }) {
         throw new RazorpayError(403, "ORDER_MISMATCH", "This payment belongs to a different account.");
     }
 
-    const result = await enrollPaidLearner({ userId, courseId: order.notes.courseId });
+    const result = (await completeTrackedOrder(orderId, paymentId, order)) || (await enrollPaidLearner({ userId, courseId: order.notes.courseId }));
     await recordPayment({
         paymentId, orderId, userId, courseId: order.notes.courseId, courseTitle: order.notes.courseTitle,
         email: order.notes.email, amount: order.amount, currency: order.currency, mode: config.mode,
@@ -226,7 +246,7 @@ async function handleCallback(body = {}) {
         throw new RazorpayError(400, "INVALID_SIGNATURE", "Payment signature is invalid.");
     }
     const order = await razorpayRequest(`/orders/${encodeURIComponent(orderId)}`, {}, config);
-    const result = await enrollPaidLearner({ userId: order?.notes?.userId, courseId: order?.notes?.courseId });
+    const result = (await completeTrackedOrder(orderId, paymentId, order || {})) || (await enrollPaidLearner({ userId: order?.notes?.userId, courseId: order?.notes?.courseId }));
     await recordPayment({
         paymentId, orderId, userId: order.notes.userId, courseId: order.notes.courseId, courseTitle: order.notes.courseTitle,
         email: order.notes.email, amount: order.amount, currency: order.currency, mode: config.mode,
@@ -252,6 +272,7 @@ function safeJson(text) {
 module.exports = {
     RazorpayError,
     getConfig,
+    razorpayRequest,
     createOrder,
     verifyCheckoutSignature,
     verifyPayment,
