@@ -1213,3 +1213,19 @@ model UserNotificationPreference {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
+
+// J17: who changed what on a user account (status, role, profile, import,
+// delete). Persistent, unlike the in-memory auditLogService. actorId/targetUserId
+// are plain ids (no FK) so the history survives a user being deleted.
+model AdminAuditLog {
+  id           Int      @id @default(autoincrement())
+  actorId      Int?
+  action       String   // user.create | user.update | user.status | user.role | user.delete | user.import
+  targetUserId Int?
+  details      Json?
+  createdAt    DateTime @default(now())
+
+  @@index([targetUserId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}

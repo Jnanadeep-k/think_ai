@@ -313,6 +313,11 @@ app.use("/api/v1/notifications", notificationApi.v1Router);
 app.use("/api/notifications", notificationApi.sharedRouter);
 app.use("/api/v1/users", notificationApi.usersRouter);
 app.use("/api/users", notificationApi.usersRouter);
+// J17 user management (Admin; role from the database). On /api/users the older
+// forum mention search still answers callers who are not admins.
+const userManagementApi = require("./routes/userManagementRoutes");
+app.use("/api/v1/users", userManagementApi.v1Router);
+app.use("/api/users", userManagementApi.sharedRouter);
 app.use("/api/notifications", notificationPreferenceRoutes);
 
 // J14 forum APIs on the Postgres community tables. /api/forum is shared with the
