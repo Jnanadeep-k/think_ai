@@ -88,7 +88,7 @@ app.use(
         // Payment webhook signatures are computed over the exact raw bytes,
         // so keep them for webhook routes only.
         verify: (req, res, buf) => {
-            if (req.originalUrl.includes("/payments/webhooks/")) {
+            if (req.originalUrl.includes("/payments/webhooks/") || req.originalUrl.startsWith("/api/webhooks/")) {
                 req.rawBody = Buffer.from(buf);
             }
         }
@@ -169,7 +169,8 @@ const swaggerOptions = {
     apis: [
         "./routes/*.js",
         // Payment routes live under src/ (Razorpay checkout + webhooks).
-        "./src/routes/paymentRoutes.js"
+        "./src/routes/paymentRoutes.js",
+        "./src/routes/paymentApiRoutes.js"
     ]
 };
 
@@ -257,6 +258,12 @@ app.use("/api/courses", courseCatalogRoutes);
 app.use("/api/courses", courseRoutes);
 
 // Authenticated, account-scoped learner endpoints for the Android client.
+// J12 checkout (intent, status, discount, refund) before the older payment router.
+const paymentApi = require("./src/routes/paymentApiRoutes");
+app.use("/api/payments", paymentApi.router);
+app.use("/api/v1/payments", paymentApi.router);
+app.use("/api/webhooks", paymentApi.webhookRouter);
+
 app.use("/api/learner", require("./src/routes/learnerRoutes"));
 app.use("/api/search", require("./src/routes/searchRoutes"));
 
