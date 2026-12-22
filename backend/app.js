@@ -17,6 +17,7 @@ const adminUsersRoutes = require("./routes/adminUsers");
 const roleRoutes = require("./routes/roleMatrix");
 
 const courseRoutes = require("./routes/courseRoutes");
+const courseCatalogRoutes = require("./routes/courseCatalogRoutes");
 const batchRoutes = require("./routes/batchRoutes");
 const enrollmentRoutes = require("./routes/enrollmentRoutes");
 
@@ -249,6 +250,8 @@ app.use("/api/admin", adminCodingQuestionRoutes);
 
 app.use("/api/roles", roleRoutes);
 
+// J9 catalog routes first, so /api/courses/search is not read as /:id.
+app.use("/api/courses", courseCatalogRoutes);
 app.use("/api/courses", courseRoutes);
 
 // Authenticated, account-scoped learner endpoints for the Android client.

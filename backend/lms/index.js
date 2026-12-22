@@ -45,6 +45,10 @@ function installLms(app) {
       return next();
     if (
       (req.method === "GET" && /^\/courses(?:\/\d+)?\/?$/.test(req.path)) ||
+      // J9 catalog reads: search, modules and lessons under a course. The
+      // course catalog router hides drafts and lesson content itself.
+      (req.method === "GET" &&
+        /^\/courses\/(?:search|\d+\/modules(?:\/\d+(?:\/lessons(?:\/\d+)?)?)?)\/?$/.test(req.path)) ||
       (req.method === "GET" && req.path.startsWith("/certificates/verify/"))
     )
       return next();
