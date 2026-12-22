@@ -33,11 +33,14 @@ function auth(db, env = process.env) {
       );
       const user = await db.user.findUnique({
         where: { id },
-        select: { id: true, name: true, email: true, role: true },
+        select: { id: true, name: true, email: true, role: true, status: true },
       });
       check(user, 401, "USER_NOT_FOUND", "Account is unavailable.");
+      // J17: a deactivated account is refused even with a still-valid token.
+      check(user.status !== "INACTIVE", 401, "ACCOUNT_INACTIVE", "This account has been deactivated. Contact your administrator.");
+      const { status: _status, ...profile } = user;
       // Role/email are read from the database, never trusted from headers or stale token claims.
-      req.lmsUser = user;
+      req.lmsUser = profile;
       next();
     } catch (error) {
       next(error);

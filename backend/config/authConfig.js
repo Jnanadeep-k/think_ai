@@ -30,8 +30,22 @@ function isDemoAuthEnabled() {
 function verifyAccessToken(token, secret = getTokenSecret()) {
     const jwt = require("jsonwebtoken");
     const claims = jwt.verify(token, secret, { algorithms: [TOKEN_ALGORITHM] });
-    if (claims && claims.jti && require("../services/accessTokenRevocation").isRevoked(claims.jti)) {
+    const revocation = require("../services/accessTokenRevocation");
+    if (claims && claims.jti && revocation.isRevoked(claims.jti)) {
         const error = new Error("Token has been revoked");
+        error.name = "TokenRevokedError";
+        throw error;
+    }
+    // J17: a deactivated account's tokens stop working immediately.
+    const userId = claims && (claims.id ?? claims.userId ?? claims.sub);
+    if (userId !== undefined && revocation.isUserBlocked(userId)) {
+        const error = new Error("Account has been deactivated");
+        error.name = "TokenRevokedError";
+        throw error;
+    }
+    // J17: tokens issued before a role change must be refreshed by signing in again.
+    if (userId !== undefined && revocation.issuedBeforeCutoff(userId, claims.iat, claims.iatMs)) {
+        const error = new Error("Token was issued before an account change. Please sign in again.");
         error.name = "TokenRevokedError";
         throw error;
     }

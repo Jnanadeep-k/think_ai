@@ -58,7 +58,9 @@ function issueToken(user) {
     const secret = getTokenSecret();
     if (!secret) return null;
     return jwt.sign(
-        { id: user.id, email: user.email, role: user.role, name: user.name },
+        // iatMs: exact issue time, so a role change or deactivation in the same
+        // second as sign-in still invalidates this token (J17).
+        { id: user.id, email: user.email, role: user.role, name: user.name, iatMs: Date.now() },
         secret,
         { algorithm: TOKEN_ALGORITHM, expiresIn: TOKEN_TTL, jwtid: crypto.randomUUID() }
     );
