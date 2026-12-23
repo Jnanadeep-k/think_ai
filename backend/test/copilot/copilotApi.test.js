@@ -630,31 +630,101 @@ test("secrets: Secrets Manager failure -> 502, missing SDK -> 503", async () => 
 
 test("staging mock key: a Secrets Manager key starting with \"mock-\" streams canned tokens and honours aborts", async () => {
     const { streamChat } = require("../../services/copilot/llmClient");
-    const saved = { key: process.env.OPENAI_API_KEY, provider: process.env.COPILOT_PROVIDER };
-    process.env.OPENAI_API_KEY = "mock-staging-placeholder";
+
+    const keys = [
+        "NODE_ENV",
+        "OPENAI_API_KEY",
+        "COPILOT_SECRET_ID",
+        "COPILOT_PROVIDER"
+    ];
+
+    const saved = Object.fromEntries(
+        keys.map(key => [key, process.env[key]])
+    );
+
+    process.env.NODE_ENV = "test";
+    process.env.COPILOT_SECRET_ID = "thinkz/copilot-test";
+    delete process.env.OPENAI_API_KEY;
     delete process.env.COPILOT_PROVIDER;
+
+    let secretReads = 0;
+
+    secrets.setSecretFetcherForTests(async (id) => {
+        assert.equal(id, "thinkz/copilot-test");
+        secretReads += 1;
+
+        return JSON.stringify({
+            OPENAI_API_KEY: "mock-staging-placeholder"
+        });
+    });
+
     try {
-        const messages = [{ role: "system", content: "rules" }, { role: "user", content: "What is recursion?" }];
+        const messages = [
+            { role: "system", content: "rules" },
+            { role: "user", content: "What is recursion?" }
+        ];
+
         const events = [];
         for await (const event of streamChat({ messages })) events.push(event);
-        // Shared mock stream (mockLlm): canned answer that quotes the question,
-        // then a usage event whose completion count matches the tokens sent.
         const tokens = events.filter((e) => e.type === "token");
-        assert.ok(tokens.length > 0);
-        assert.match(tokens.map((t) => t.text).join(""), /What is recursion\?/);
-        const usage = events.at(-1);
-        assert.equal(usage.type, "usage");
-        assert.equal(usage.completionTokens, tokens.length);
-        assert.ok(usage.promptTokens > 0);
+        const expectedText = 'Here is a short explanation for: "What is recursion?". ' +
+            "Start from the key idea, try a small example, and check each step against the lesson notes.";
+        assert.deepEqual(tokens.map((t) => t.text), expectedText.match(/\s*\S+/g));
+        assert.deepEqual(events.at(-1), { type: "usage", promptTokens: 6, completionTokens: tokens.length });
 
         const controller = new AbortController();
         controller.abort();
+
         await assert.rejects(async () => {
-            for await (const _ of streamChat({ messages, signal: controller.signal })) { /* drain */ }
-        }, (err) => err.status === 499 && err.code === "CLIENT_CLOSED");
+            for await (const event of streamChat({
+                messages,
+                signal: controller.signal
+            })) {
+                assert.fail("Aborted stream emitted an event");
+            }
+        }, err =>
+            err.status === 499 &&
+            err.code === "CLIENT_CLOSED"
+        );
+
+        const midstream = new AbortController();
+
+        const stream = streamChat({
+            messages,
+            signal: midstream.signal
+        });
+
+        const first = await stream.next();
+
+        assert.equal(first.value.type, "token");
+
+        midstream.abort();
+
+        await assert.rejects(
+            stream.next(),
+            err => err.status === 499 &&
+                err.code === "CLIENT_CLOSED"
+        );
+
+        process.env.NODE_ENV = "production";
+
+        await assert.rejects(
+            streamChat({ messages }).next(),
+            err => err.status === 503 &&
+                err.code === "COPILOT_NOT_CONFIGURED"
+        );
+
+        assert.equal(h.fake.requests.length, 0);
+
     } finally {
-        process.env.OPENAI_API_KEY = saved.key;
-        if (saved.provider === undefined) delete process.env.COPILOT_PROVIDER;
-        else process.env.COPILOT_PROVIDER = saved.provider;
+        secrets.setSecretFetcherForTests(null);
+
+        for (const [key, value] of Object.entries(saved)) {
+            if (value === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = value;
+            }
+        }
     }
 });
