@@ -118,7 +118,7 @@ router.post('/register', authLimiter, register);
  *                 example: Abc@12345
  *     responses:
  *       200:
- *         description: Authentication successful, returns JWT token
+ *         description: "Signed in (token, refreshToken, user). With two-factor (J5) it returns mfaRequired or mfaSetupRequired plus an mfaToken instead of tokens; see /api/auth/mfa/verify and /api/auth/mfa/setup."
  *       401:
  *         description: Invalid credentials
  */

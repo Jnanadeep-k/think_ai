@@ -122,7 +122,7 @@ test("TC-J24-05: every J-task endpoint (J7-J23) has a success example", () => {
         "routes/authRoutes.js", "routes/sessionRoutes.js", "routes/courseCatalogRoutes.js",
         "routes/enrollmentApiRoutes.js", "routes/assessmentApiRoutes.js", "src/routes/paymentApiRoutes.js",
         "routes/notificationApiRoutes.js", "routes/forumApiRoutes.js", "routes/userManagementRoutes.js",
-        "routes/analyticsApiRoutes.js", "routes/healthRoutes.js",
+        "routes/analyticsApiRoutes.js", "routes/healthRoutes.js", "routes/mfaRoutes.js",
     ].map((f) => path.join(__dirname, f));
     const jPaths = require("swagger-jsdoc")({ definition: { openapi: "3.0.3", info: { title: "j", version: "1" } }, apis: jTaskFiles }).paths || {};
     const jOps = [];

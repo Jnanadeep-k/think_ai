@@ -71,6 +71,9 @@ async function call(method, url, { token, body } = {}) {
 }
 async function login(email) {
     const r = await call("POST", "/api/auth/login", { body: { email, password: PASSWORD } });
+    if (r.json?.mfaRequired || r.json?.mfaSetupRequired) {
+        throw new Error(`${email} needs two-factor sign-in (J5). Run this against a local backend started with MFA_REQUIRED_ROLES= (empty), using a demo admin without two-factor turned on.`);
+    }
     if (!r.json?.token) throw new Error(`Could not sign in as ${email} (HTTP ${r.status}). Seed the demo accounts first.`);
     return r.json;
 }

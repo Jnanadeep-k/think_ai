@@ -15,6 +15,8 @@ forum, analytics, Copilot and admin APIs. Every endpoint the server exposes is l
 | Register | `POST /api/auth/register` | Sends a verification email. Role is always Learner. |
 | Verify email | `POST /api/auth/verify-email` `{ token }` (or the emailed `GET` link) | |
 | Sign in | `POST /api/auth/login` | Returns `token` (access, 12 h by default), `refreshToken` (30 days) and `user`. 5 tries per minute per IP. |
+| Two-factor code (J5) | `POST /api/auth/mfa/verify` `{ mfaToken, code }` | Only when login answered `mfaRequired: true`. `code` is the 6-digit authenticator code or a backup code. Then you get the normal tokens. |
+| Two-factor setup (J5) | `POST /api/auth/mfa/setup` → scan QR → `POST /api/auth/mfa/enable` `{ code }` | Admins must do this: their first login answers `mfaSetupRequired: true` with an `mfaToken` to send in both calls. `enable` returns 10 backup codes and the tokens. |
 | Call APIs | header `Authorization: Bearer <token>` | Role and status are read from the database on every request, so role changes and deactivation apply at once. |
 | Refresh | `POST /api/auth/refresh-token` `{ refreshToken }` | Returns a new pair. Refresh tokens are **single use**: sending one twice revokes that whole login (`REFRESH_TOKEN_REUSED`). |
 | Sign out | `POST /api/auth/logout` `{ refreshToken }` | Revokes the refresh token and the current access token. |
@@ -34,6 +36,22 @@ Content-Type: application/json
   "refreshTokenExpiresAt": "2027-01-21T05:47:46.861Z",
   "user": { "id": 13, "email": "learner@example.com", "name": "Demo Learner", "role": "Learner", "emailVerified": false } }
 ```
+
+### Two-factor sign-in (J5)
+
+Admins (roles in `MFA_REQUIRED_ROLES`, default `Admin,SuperAdmin`) sign in with a password **and** a
+6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy…). Other
+users can turn it on from their security settings. When it applies, login returns **no tokens**:
+
+```json
+{ "success": true, "mfaRequired": true, "mfaToken": "q3J…", "mfaTokenExpiresAt": "…", "methods": ["totp", "backup_code"] }
+```
+
+Send `mfaToken` with the code to `POST /api/auth/mfa/verify`. The mfaToken lasts 5 minutes and works once.
+A code is accepted once (no replays); 5 wrong codes lock the second step for 15 minutes (`MFA_LOCKED`).
+An admin who has not set it up gets `mfaSetupRequired: true` instead: call `POST /api/auth/mfa/setup`
+with that `mfaToken` to get the QR code, then `POST /api/auth/mfa/enable` `{ mfaToken, code }`.
+Lost phone: use a backup code, or another admin calls `DELETE /api/v1/users/{id}/mfa`.
 
 ## Response shape
 

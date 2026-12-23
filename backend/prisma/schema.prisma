@@ -154,6 +154,8 @@ model User {
   authTokens       AuthToken[]
   notifications           UserNotification[]
   notificationPreference  UserNotificationPreference?
+  mfa                     UserMfa?
+  mfaBackupCodes          MfaBackupCode[]
 }
 
 // Community accounts are keyed by the existing LMS account id. Seeded legacy
@@ -1234,4 +1236,30 @@ model AdminAuditLog {
   @@index([targetUserId, createdAt])
   @@index([actorId, createdAt])
   @@index([action, createdAt])
+}
+
+// J5: authenticator-app (TOTP) second factor. The secret is AES-256-GCM
+// encrypted; enabledAt is null while setup is waiting for the first code.
+model UserMfa {
+  userId         Int       @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secretEnc      String
+  enabledAt      DateTime?
+  lastUsedStep   Int?      // 30-second step of the last accepted code (no replays)
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+// J5: one-time backup codes, stored only as keyed hashes.
+model MfaBackupCode {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, usedAt])
 }

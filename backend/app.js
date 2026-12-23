@@ -197,6 +197,8 @@ app.get("/api/health", (req, res) => {
 // Patan LMS routes must be mounted before legacy resource routes.
 require("./lms").installLms(app);
 
+// J5: two-factor sign-in (authenticator app + backup codes).
+app.use("/api/auth/mfa", require("./routes/mfaRoutes"));
 app.use("/api/auth", authRoutes);
 // J8: session routes declare "/sessions/..." paths, so mount at /api/v1 and /api
 // (served as /api/v1/sessions/... and /api/sessions/...). Previously this was

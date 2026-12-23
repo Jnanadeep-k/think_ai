@@ -71,6 +71,15 @@ const upload = (kind, file, type) => ({
 
 module.exports = {
     "POST /api/auth/login": [200, { success: true, message: "Login successful!", ...tokens, user }],
+    // J5 two-factor sign-in
+    "POST /api/auth/mfa/verify": [200, { success: true, message: "Login successful!", mfaMethod: "totp", backupCodesRemaining: 10, ...tokens, user: { ...user, id: 1, email: "admin@thinkzai.com", name: "Demo Admin", role: "Admin", emailVerified: true } }],
+    "POST /api/auth/mfa/setup": [200, { success: true, message: "Scan the QR code with your authenticator app, then send the 6-digit code to /api/auth/mfa/enable.", data: { secret: "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP", otpauthUrl: "otpauth://totp/Thinkz%20AI%3Aadmin%40thinkzai.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Thinkz%20AI&algorithm=SHA1&digits=6&period=30", qrCode: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA…", issuer: "Thinkz AI", account: "admin@thinkzai.com", digits: 6, period: 30 } }],
+    "POST /api/auth/mfa/enable": [200, { success: true, message: "Two-factor sign-in is on. Save these backup codes somewhere safe; each works once and they will not be shown again.", backupCodes: ["k7mq-3vxa", "p2hd-9wtr", "…8 more"], ...tokens, user: { ...user, id: 1, email: "admin@thinkzai.com", name: "Demo Admin", role: "Admin", emailVerified: true } }],
+    "GET /api/auth/mfa/status": [200, { success: true, data: { enabled: true, enabledAt: "2026-12-23T09:12:40.118Z", pendingSetup: false, required: true, backupCodesRemaining: 9 } }],
+    "POST /api/auth/mfa/backup-codes": [200, { success: true, message: "New backup codes made. The old ones no longer work.", backupCodes: ["x4nb-8kcs", "q9fe-2mzu", "…8 more"] }],
+    "POST /api/auth/mfa/disable": [200, { success: true, message: "Two-factor sign-in is off." }],
+    "DELETE /api/v1/users/{id}/mfa": [200, { success: true, message: "Two-factor sign-in reset. The user must set it up again at their next sign-in.", data: { id: 7, removed: true, backupCodesRemoved: 9, sessionsEnded: true } }],
+
     "POST /api/auth/register": [201, { success: true, message: "User registered successfully!", ...tokens, verificationEmailSent: true, user: { ...user, id: 31, email: "new.learner@example.com", name: "New Learner" } }],
     "POST /api/auth/verify-email": [200, { success: true, message: "Email verified.", user: { ...user, emailVerified: true } }],
     "GET /api/auth/verify-email": [200, { success: true, message: "Email verified.", user: { ...user, emailVerified: true } }],
