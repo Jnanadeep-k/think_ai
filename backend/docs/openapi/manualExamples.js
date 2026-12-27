@@ -80,6 +80,48 @@ module.exports = {
     "POST /api/auth/mfa/disable": [200, { success: true, message: "Two-factor sign-in is off." }],
     "DELETE /api/v1/users/{id}/mfa": [200, { success: true, message: "Two-factor sign-in reset. The user must set it up again at their next sign-in.", data: { id: 7, removed: true, backupCodesRemoved: 9, sessionsEnded: true } }],
 
+    // J15 roles and permissions
+    "GET /api/admin/rbac/matrix": [200, {
+        success: true,
+        hierarchy: ["Admin", "Instructor", "TA", "Learner"],
+        roles: ["Admin", "Instructor", "Moderator", "TA", "Learner"],
+        permissions: ["view_courses", "edit_courses", "delete_courses", "assign_roles", "grade_assessments", "copilot:access", "…"],
+        grants: { Admin: ["view_courses", "edit_courses", "delete_courses", "assign_roles", "…"], TA: ["view_courses", "view_users", "view_assessments", "grade_assessments", "edit_courses"], Learner: ["view_courses", "view_assessments", "manage_notifications", "copilot:access"] },
+        overrides: { Learner: { "copilot:access": "deny" } },
+        effective: { TA: ["view_courses", "edit_courses", "view_users", "view_assessments", "grade_assessments", "manage_notifications", "copilot:access"], Learner: ["view_courses", "view_assessments", "manage_notifications"] },
+        inheritance: ["Admin", "Instructor", "TA", "Learner"],
+        matrix: { Admin: { "copilot:access": { allowed: true, source: "inherited", from: "Learner" } }, TA: { edit_courses: { allowed: true, source: "direct" } }, Learner: { "copilot:access": { allowed: false, source: "override" } } },
+        meta: { persisted: true, lastChangedAt: "2026-12-23T10:41:05.220Z", loadedAt: "2026-12-23T10:41:05.301Z" },
+    }],
+    "PATCH /api/admin/rbac/permissions": [200, {
+        success: true, role: "TA", permission: "edit_courses", granted: true, changed: true,
+        before: { granted: false, effect: null, allowed: false, source: "none" },
+        after: { granted: true, effect: null, allowed: true, source: "direct" },
+        effective: true, resolution: { allowed: true, source: "direct" },
+        auditEntry: { id: 412, actorId: 1, action: "rbac.grant", targetUserId: null, createdAt: "2026-12-23T10:41:05.220Z" },
+        auditEntries: [{ id: 412, actorId: 1, action: "rbac.grant" }],
+    }],
+    "POST /api/admin/rbac/override": [200, {
+        success: true, role: "Learner", permission: "copilot:access", effect: "deny", changed: true,
+        before: { granted: true, effect: null, allowed: true, source: "direct" },
+        after: { granted: true, effect: "deny", allowed: false, source: "override" },
+        effective: false, resolution: { allowed: false, source: "override" },
+        auditEntry: { id: 413, actorId: 1, action: "rbac.override", targetUserId: null, createdAt: "2026-12-23T10:42:11.004Z" },
+    }],
+    "GET /api/admin/rbac/inheritance": [200, { success: true, data: {
+        hierarchy: ["Admin", "Instructor", "TA", "Learner"],
+        rule: "A role has its own direct grants plus every direct grant of the roles below it in the hierarchy. An override on a role always wins, and applies to that role only.",
+        roles: [
+            { role: "TA", level: 2, inheritsFrom: ["Learner"], inheritedBy: ["Admin", "Instructor"], direct: ["view_courses", "view_users", "view_assessments", "grade_assessments"], inherited: [{ permission: "manage_notifications", from: "Learner" }, { permission: "copilot:access", from: "Learner" }], overrides: [], effective: ["view_courses", "view_users", "view_assessments", "grade_assessments", "manage_notifications", "copilot:access"] },
+            { role: "Learner", level: 3, inheritsFrom: [], inheritedBy: ["Admin", "Instructor", "TA"], direct: ["view_courses", "view_assessments", "manage_notifications", "copilot:access"], inherited: [], overrides: [{ permission: "copilot:access", effect: "deny" }], effective: ["view_courses", "view_assessments", "manage_notifications"] },
+        ],
+        outsideHierarchy: ["Moderator"],
+    } }],
+    "GET /api/admin/rbac/history": [200, { success: true, data: [
+        { id: 413, action: "rbac.override", actorId: 1, role: "Learner", permission: "copilot:access", before: { allowed: true, source: "direct" }, after: { allowed: false, source: "override" }, reason: "Exam week", actorRole: "Admin", createdAt: "2026-12-23T10:42:11.004Z" },
+        { id: 412, action: "rbac.grant", actorId: 1, role: "TA", permission: "edit_courses", before: { allowed: false, source: "none" }, after: { allowed: true, source: "direct" }, reason: "TAs maintain content", actorRole: "Admin", createdAt: "2026-12-23T10:41:05.220Z" },
+    ], meta: { total: 2, limit: 50 } }],
+
     "POST /api/auth/register": [201, { success: true, message: "User registered successfully!", ...tokens, verificationEmailSent: true, user: { ...user, id: 31, email: "new.learner@example.com", name: "New Learner" } }],
     "POST /api/auth/verify-email": [200, { success: true, message: "Email verified.", user: { ...user, emailVerified: true } }],
     "GET /api/auth/verify-email": [200, { success: true, message: "Email verified.", user: { ...user, emailVerified: true } }],

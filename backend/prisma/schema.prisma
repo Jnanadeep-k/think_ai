@@ -1263,3 +1263,18 @@ model MfaBackupCode {
 
   @@index([userId, usedAt])
 }
+
+// J15: admin changes to the role permission matrix. Only differences from the
+// code defaults are stored: granted null = use the default direct grant,
+// effect null = no override. A row with both null is deleted.
+model RbacSetting {
+  role        String
+  permission  String
+  granted     Boolean?
+  effect      String?   // "allow" | "deny"
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@id([role, permission])
+}

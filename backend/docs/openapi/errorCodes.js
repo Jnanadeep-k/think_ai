@@ -55,6 +55,7 @@ const GROUPS = {
         ["ROLE_NOT_FOUND", 404, "Unknown role in the RBAC matrix.", "Use Admin, Instructor, TA or Learner."],
         ["UNKNOWN_PERMISSION", 404, "Unknown permission name.", "Use a permission from GET /api/roles/matrix."],
         ["INVALID_EFFECT", 400, "Override effect must be allow, deny or null.", "Send a valid effect."],
+        ["RBAC_LOCKOUT", 409, "The change would take assign_roles away from Admin, so no one could manage roles any more.", "Keep assign_roles for Admin; change another role instead."],
         ["CALLBACK_AUTH_REQUIRED", 401, "An internal callback was sent without its shared secret.", "Send the callback secret header."],
         ["CALLBACK_AUTH_INVALID", 401, "The internal callback secret is wrong.", "Check the configured secret."],
         ["CALLBACK_NOT_CONFIGURED", 503, "The server has no callback secret configured.", "Server setup issue."],
