@@ -1,7 +1,6 @@
 const express = require("express");
 const cors = require("cors");
 const morgan = require("morgan");
-const path = require("path");
 
 const swaggerUi = require("swagger-ui-express");
 const bootState = require("./config/bootState");
@@ -302,19 +301,10 @@ app.use("/api/voice", require("./routes/voiceRoutes"));
 // Thinkz Copilot (TC-003): chat (SSE), hint, generate. RBAC: copilot:access.
 app.use("/api/copilot", require("./routes/copilotRoutes"));
 
-// ============================================================
-// STATIC CERTIFICATE FILES
-// ============================================================
-
-app.use(
-    "/certificates",
-    express.static(
-        path.join(
-            __dirname,
-            "generated/certificates"
-        )
-    )
-);
+// Certificate PDFs are NOT served as public static files (J19): anyone who
+// guessed a certificate number could download it. They are downloaded through
+// GET /api/certificates/:certificateNo/download (signed link or sign-in) and
+// /api/certificates/shared/:token/pdf (holder chose to share).
 
 // ============================================================
 // ADDITIONAL PROJECT ROUTES

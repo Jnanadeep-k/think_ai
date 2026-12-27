@@ -100,6 +100,8 @@ const GROUPS = {
     ],
     Certificates: [
         ["CERTIFICATE_PENDING", 409, "The certificate is still being generated, or the course is not complete.", "Retry in a moment."],
+        ["CERTIFICATE_NOT_FOUND", 404, "No certificate with this id or number (or it is not issued yet).", "Check the number, or generate the certificate first."],
+        ["SHARE_LINK_INVALID", 404, "The certificate share link is wrong, expired or was turned off.", "Ask the holder for a new link."],
         ["INVALID_CERTIFICATE", 409, "The stored certificate file is not valid.", "Ask an admin to regenerate it."],
         ["INVALID_CERTIFICATE_PATH", 403, "The certificate file path is outside the allowed folder.", "Report it; this is blocked for safety."],
         ["DOWNLOAD_LINK_INVALID", 401, "The signed download link is invalid or expired.", "Get a new download link."],
