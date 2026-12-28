@@ -37,9 +37,11 @@ as applied instead. Do every step on an isolated copy of the database first,
 and take a backup before running anything against the real one.
 
 1. **Make sure every table in the database is in `schema.prisma`.**
-   Tables that exist only in the database (for example `StudioRecording` on
-   staging) must be added as models first, or step 2 will report them as
-   `DROP TABLE`. To get a model for one table, run `npx prisma db pull` against
+   Tables that exist only in the database must be added as models first, or
+   step 2 will report them as `DROP TABLE`. `StudioRecording` (staging) is
+   already in the schema and the baseline, taken from the thinkz_stage_qa
+   table definition: same columns, primary key, unique `sessionId` and
+   `objectKey`, and the foreign key to `LiveSession` (RESTRICT on delete). To get a model for one table, run `npx prisma db pull` against
    a copy, copy the generated model into `schema.prisma`, and discard the rest of
    the pulled file.
 
@@ -106,3 +108,7 @@ against a shared database.
   `db:baseline-plan` stops on `DROP TABLE "StudioRecording"`. With the model
   added, steps 2–6 complete. The rows and the recording are kept, and the
   history shows the baseline.
+- Simulated staging with the real `StudioRecording` definition from
+  thinkz_stage_qa and a recording row: `db:baseline-plan` proposes no change
+  to `StudioRecording` and no DROP statements; after steps 3–5 the diff
+  against `schema.prisma` is empty and the recording row is unchanged.

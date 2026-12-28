@@ -7,6 +7,8 @@
 -- This file is generated from prisma/schema.prisma at team main c79d1a27
 -- (prisma migrate diff --from-empty --to-schema-datamodel) plus the trigger
 -- and CHECK rule that the schema file cannot describe (see the end).
+-- StudioRecording was added from the staging table definition (thinkz_stage_qa)
+-- so the baseline keeps that table and its recordings.
 --
 -- Existing databases (staging, production, developer machines) must NOT run
 -- this file. Mark it as already applied instead:
@@ -472,6 +474,21 @@ CREATE TABLE "LiveSession" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "LiveSession_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "StudioRecording" (
+    "id" TEXT NOT NULL,
+    "sessionId" TEXT NOT NULL,
+    "room" TEXT NOT NULL,
+    "objectKey" TEXT NOT NULL,
+    "objectVersion" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'REQUESTED',
+    "sizeBytes" BIGINT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "readyAt" TIMESTAMP(3),
+
+    CONSTRAINT "StudioRecording_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -1038,6 +1055,12 @@ CREATE INDEX "LiveSession_status_idx" ON "LiveSession"("status");
 CREATE INDEX "LiveSession_hostId_idx" ON "LiveSession"("hostId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "StudioRecording_sessionId_key" ON "StudioRecording"("sessionId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "StudioRecording_objectKey_key" ON "StudioRecording"("objectKey");
+
+-- CreateIndex
 CREATE INDEX "LiveAttendee_sessionId_idx" ON "LiveAttendee"("sessionId");
 
 -- CreateIndex
@@ -1318,6 +1341,9 @@ ALTER TABLE "SubmissionAnswer" ADD CONSTRAINT "SubmissionAnswer_submissionId_fke
 
 -- AddForeignKey
 ALTER TABLE "SubmissionAnswer" ADD CONSTRAINT "SubmissionAnswer_questionId_fkey" FOREIGN KEY ("questionId") REFERENCES "Question"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "StudioRecording" ADD CONSTRAINT "StudioRecording_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "LiveSession"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "LiveAttendee" ADD CONSTRAINT "LiveAttendee_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "LiveSession"("id") ON DELETE CASCADE ON UPDATE CASCADE;

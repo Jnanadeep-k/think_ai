@@ -85,3 +85,21 @@ test("TC-BASE-07: the staging plan flags data-losing SQL and passes safe SQL", (
   const safe = summarise('CREATE TABLE "X" ("id" INT);\nCREATE INDEX "X_id_idx" ON "X"("id");');
   assert.equal(safe.risky.length, 0);
 });
+
+test("TC-BASE-08: StudioRecording matches the staging table, so staging keeps its recordings", () => {
+  const schema = fs.readFileSync(path.join(__dirname, "prisma", "schema.prisma"), "utf8");
+  const model = schema.match(/^model StudioRecording \{([\s\S]*?)^\}/m);
+  assert.ok(model, "StudioRecording model is in schema.prisma");
+  for (const field of [/id\s+String\s+@id/, /sessionId\s+String\s+@unique/, /room\s+String\s/, /objectKey\s+String\s+@unique/,
+    /objectVersion\s+String\?/, /status\s+String\s+@default\("REQUESTED"\)/, /sizeBytes\s+BigInt\?/, /createdAt\s+DateTime\s+@default\(now\(\)\)/, /readyAt\s+DateTime\?/]) {
+    assert.match(model[1], field);
+  }
+  assert.match(model[1], /onDelete: Restrict, onUpdate: Cascade/);
+
+  const baseline = code(sqlOf(BASELINE));
+  assert.match(baseline, /CREATE TABLE "StudioRecording"/);
+  assert.match(baseline, /"sizeBytes" BIGINT/);
+  assert.match(baseline, /CREATE UNIQUE INDEX "StudioRecording_sessionId_key"/);
+  assert.match(baseline, /CREATE UNIQUE INDEX "StudioRecording_objectKey_key"/);
+  assert.match(baseline, /"StudioRecording_sessionId_fkey" FOREIGN KEY \("sessionId"\) REFERENCES "LiveSession"\("id"\) ON DELETE RESTRICT ON UPDATE CASCADE/);
+});
