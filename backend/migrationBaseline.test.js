@@ -103,3 +103,23 @@ test("TC-BASE-08: StudioRecording matches the staging table, so staging keeps it
   assert.match(baseline, /CREATE UNIQUE INDEX "StudioRecording_objectKey_key"/);
   assert.match(baseline, /"StudioRecording_sessionId_fkey" FOREIGN KEY \("sessionId"\) REFERENCES "LiveSession"\("id"\) ON DELETE RESTRICT ON UPDATE CASCADE/);
 });
+
+test("TC-BASE-09: existing databases get the CHECK rule, trigger and function through the catch-up SQL", () => {
+  const { withExtras, EXTRAS } = require("./scripts/db-baseline-plan");
+  const extras = fs.readFileSync(EXTRAS, "utf8");
+  const fnBody = (sql) => sql.match(/FUNCTION copilot_touch_lesson_notes\(\)[\s\S]*?\$\$;/)[0].replace(/\s+/g, " ");
+  // Same function as the baseline (new databases), so both paths behave alike.
+  assert.equal(fnBody(extras), fnBody(sqlOf(BASELINE)));
+  assert.match(extras, /"CopilotInteraction_rating_check" CHECK \("feedbackRating" IN \(-1, 1\)\)/);
+  assert.match(extras, /CREATE TRIGGER copilot_lesson_notes_updated BEFORE INSERT OR UPDATE OF "content"/);
+  // Re-runnable and never destructive.
+  assert.match(extras, /CREATE OR REPLACE FUNCTION/);
+  assert.match(extras, /DROP TRIGGER IF EXISTS copilot_lesson_notes_updated/);
+  assert.match(extras, /pg_get_constraintdef\(oid\) LIKE '%"feedbackRating"%'/);
+  assert.equal(summarise(extras).risky.length, 0);
+  // Always appended, even when tables and columns already match.
+  const onlyExtras = withExtras("");
+  assert.match(onlyExtras, /copilot_lesson_notes_updated/);
+  const both = withExtras('CREATE TABLE "AuthToken" ("id" SERIAL NOT NULL);');
+  assert.ok(both.indexOf('CREATE TABLE "AuthToken"') < both.indexOf("copilot_touch_lesson_notes"));
+});

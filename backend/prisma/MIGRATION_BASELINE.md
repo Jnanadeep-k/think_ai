@@ -57,8 +57,15 @@ and take a backup before running anything against the real one.
    `SET NOT NULL`, `TRUNCATE`, `DELETE`). Fix `schema.prisma` and run it again
    until it reports no destructive statements. Review the file by eye as well.
 
-3. **Apply the reviewed catch-up SQL** (skip this if step 2 said the database
-   already matches):
+   The file also contains `prisma/baseline-extras.sql`: the CopilotInteraction
+   rating CHECK rule and the Lesson notes trigger and function. Prisma cannot
+   see these, and an existing database never runs the baseline, so they are
+   added here. That part only adds what is missing and is safe to run again.
+   Databases that already applied an older catch-up file can run just
+   `npx prisma db execute --file prisma/baseline-extras.sql --schema prisma/schema.prisma`.
+
+3. **Apply the reviewed catch-up SQL** (always: it carries the rules above even
+   when the tables already match):
 
    ```bash
    npx prisma db execute --file baseline-catchup.sql --schema prisma/schema.prisma

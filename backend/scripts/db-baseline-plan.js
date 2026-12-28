@@ -21,6 +21,9 @@ const path = require("path");
 const BASELINE = "20260801000000_baseline";
 const root = path.join(__dirname, "..");
 const schema = path.join(root, "prisma", "schema.prisma");
+// CHECK rule, trigger and function that schema.prisma cannot describe. Prisma's
+// diff never shows them, so they are always appended (the file is re-runnable).
+const EXTRAS = path.join(root, "prisma", "baseline-extras.sql");
 
 // Statements that would lose or rewrite existing data.
 const DESTRUCTIVE = [
@@ -77,14 +80,15 @@ function main() {
   }
 
   const outFile = path.resolve(process.cwd(), args.out);
-  fs.writeFileSync(outFile, sql);
   const { created, altered, risky } = summarise(sql);
   const empty = /This is an empty migration/.test(sql) || !sql.trim();
+  fs.writeFileSync(outFile, withExtras(empty ? "" : sql));
 
   console.log(`Catch-up SQL written to ${outFile} (nothing has been run).`);
-  if (empty) console.log("The database already matches schema.prisma.");
+  if (empty) console.log("Tables and columns already match schema.prisma.");
   if (created.length) console.log(`New tables (${created.length}): ${created.join(", ")}`);
   if (altered.length) console.log(`Tables gaining columns (${altered.length}): ${altered.join(", ")}`);
+  console.log("Also included: CopilotInteraction rating CHECK rule, Lesson notes trigger and function (prisma/baseline-extras.sql; added only where missing).");
 
   if (risky.length) {
     console.log(`\nSTOP: ${risky.length} statement(s) would lose or rewrite existing data:`);
@@ -95,11 +99,20 @@ function main() {
   }
 
   console.log("\nNo destructive statements. Next steps (staging copy first, then staging):");
-  if (!empty) console.log(`  1. npx prisma db execute --file ${args.out} --schema prisma/schema.prisma`);
-  console.log(`  ${empty ? 1 : 2}. npx prisma migrate resolve --applied ${BASELINE}`);
-  console.log(`  ${empty ? 2 : 3}. npx prisma migrate deploy`);
+  console.log(`  1. npx prisma db execute --file ${args.out} --schema prisma/schema.prisma`);
+  console.log(`  2. npx prisma migrate resolve --applied ${BASELINE}`);
+  console.log(`  3. npx prisma migrate deploy`);
+}
+
+/** Catch-up SQL = Prisma's table/column diff + the re-runnable extras. */
+function withExtras(diffSql) {
+  const extras = fs.readFileSync(EXTRAS, "utf8");
+  const parts = [];
+  if (diffSql.trim()) parts.push("-- Tables and columns (prisma migrate diff)\n" + diffSql.trim());
+  parts.push(extras.trim());
+  return parts.join("\n\n") + "\n";
 }
 
 if (require.main === module) main();
 
-module.exports = { summarise, DESTRUCTIVE, BASELINE };
+module.exports = { summarise, withExtras, DESTRUCTIVE, BASELINE, EXTRAS };
