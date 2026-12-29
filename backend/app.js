@@ -100,6 +100,9 @@ app.use(
     })
 );
 
+// J16: record every change an Admin makes (written when the response finishes).
+app.use("/api", require("./middleware/adminAuditCapture"));
+
 app.use(morgan("dev", {
     // Local signed PDF capabilities must not be recorded in URL logs.
     // J23: load balancer health polls (/health/live, /health/ready) would flood the log.
@@ -206,6 +209,8 @@ app.use("/api/v1", sessionRoutes);
 app.use("/api", sessionRoutes);
 // RBAC matrix admin API (J-04). Mounted before the other /api/admin routers.
 app.use("/api/admin/rbac", require("./routes/adminRbacRoutes"));
+// J16: audit log list, search and export.
+app.use("/api/admin/audit-logs", require("./routes/adminAuditLogRoutes"));
 app.use("/api/admin", adminUsersRoutes);
 
 app.use("/api/admin", adminCodingQuestionRoutes);

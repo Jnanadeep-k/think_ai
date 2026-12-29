@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   { to: '/admin/batches', label: 'Batches' },
   { to: '/admin/enrollments', label: 'Enrollments' },
   { to: '/admin/attendance', label: 'Attendance' },
+  { to: '/admin/audit-logs', label: 'Audit Logs' },
   { to: '/admin/modules', label: 'Modules' },
   { to: '/admin/lessons', label: 'Lessons' },
   { to: '/admin/assessments', label: 'Assessments' },

@@ -1256,7 +1256,17 @@ model AdminAuditLog {
   targetUserId Int?
   details      Json?
   createdAt    DateTime @default(now())
+  // J16: who did it and the request it came from. Filled for requests captured
+  // by middleware/adminAuditCapture.js; null on older domain rows.
+  actorEmail   String?
+  actorRole    String?
+  method       String?
+  path         String?
+  target       String?  // e.g. "courses/12"
+  statusCode   Int?
+  ip           String?
 
+  @@index([createdAt])
   @@index([targetUserId, createdAt])
   @@index([actorId, createdAt])
   @@index([action, createdAt])
