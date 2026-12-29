@@ -19,6 +19,7 @@ const revocation = require("./services/accessTokenRevocation");
 const queue = require("./services/notificationQueueService");
 const progressRepository = require("./repositories/lessonProgressRepository");
 const assessmentService = require("./services/assessmentService");
+const attendanceService = require("./services/attendanceService");
 
 // ---------------- in-memory data ----------------
 const db = {
@@ -94,6 +95,8 @@ stub(prisma.certificate, "update", async ({ where, data, include }) => {
 }, "certificate.update");
 stub(progressRepository, "getProgressSummary", async (id) => db.progress[id], "progress");
 stub(assessmentService, "getEnrollmentAssessmentStatus", async (id) => db.assessments[id], "assessments");
+// J18: no live classes in these courses, so the attendance rule does not apply.
+stub(attendanceService, "certificateRequirement", async () => ({ applicable: false, percentage: null, required: 75, requirementMet: true }), "attendance");
 stub(queue, "enqueue", (job) => { db.emails.push(job); return job; }, "enqueue");
 
 // Fake S3: stores objects in memory.
