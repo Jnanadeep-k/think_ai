@@ -63,6 +63,7 @@ model Batch {
   status         String   @default("ACTIVE")
 
   enrollments Enrollment[]
+  liveSessions LiveSession[] // J18: classes for this batch (who should attend)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -119,10 +120,19 @@ model AttendanceRecord {
   notes        String?
   recordedBy   String?
 
+  // J18: automatic tracking from live classes.
+  sessionId   String?
+  session     LiveSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  joinedAt    DateTime?    // first join (rejoins do not change it)
+  lateMinutes Int?         // minutes after the class started (Late only)
+  source      String       @default("MANUAL") // AUTO | MANUAL | CORRECTED
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([enrollmentId, sessionDate, sessionTitle])
+  @@unique([sessionId, enrollmentId])
+  @@index([sessionId])
   @@index([sessionDate])
   @@index([status])
 }
@@ -795,6 +805,13 @@ model LiveSession {
   recordingUrl     String?
   recordingReadyAt DateTime?
 
+  // J18: which batch this class is for. Enrolled learners of the batch are
+  // expected; joins are marked Present/Late, and missing learners Absent when
+  // the class ends.
+  batchId           Int?
+  batch             Batch?             @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  attendanceRecords AttendanceRecord[]
+
   attendees LiveAttendee[]
   messages  LiveMessage[]
   polls     LivePoll[]
@@ -805,6 +822,7 @@ model LiveSession {
 
   @@index([status])
   @@index([hostId])
+  @@index([batchId])
 }
 
 model LiveAttendee {

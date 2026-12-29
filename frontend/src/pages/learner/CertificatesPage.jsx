@@ -155,11 +155,15 @@ function CourseCertificate({ enrollment, certificate, onChanged }) {
       ) : (
         <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-md space-y-4">
           {eligibility ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+            <div className={`grid grid-cols-1 gap-4 text-xs font-mono ${eligibility.attendance?.applicable ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
               <Requirement met={eligibility.courseProgress.requirementMet} title="Course Completion"
                 detail={`${eligibility.courseProgress.completionPercentage}% / ${eligibility.courseProgress.requiredPercentage}% required`} />
               <Requirement met={eligibility.assessments.requirementMet} title="Required Assessments"
                 detail={`${eligibility.assessments.passed} of ${eligibility.assessments.total} passed`} />
+              {eligibility.attendance?.applicable && (
+                <Requirement met={eligibility.attendance.requirementMet} title="Live Class Attendance"
+                  detail={`${eligibility.attendance.attendancePercentage}% / ${eligibility.attendance.requiredPercentage}% required`} />
+              )}
             </div>
           ) : (
             <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="animate-spin" size={14} /> Checking your progress...</p>

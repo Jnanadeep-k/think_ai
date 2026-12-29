@@ -7,6 +7,9 @@ const progressRepository =
 const assessmentService =
     require("./assessmentService");
 
+const attendanceService =
+    require("./attendanceService");
+
 const prisma =
     require("../config/database");
 
@@ -78,7 +81,8 @@ const generateCertificateNumber = () =>
  *
  * 1. Course completion >= 80%
  * 2. All required assessments are passed
- * 3. No certificate already exists
+ * 3. Live-class attendance >= 75% (J18; only when the course has held classes)
+ * 4. No certificate already exists
  */
 const generateCertificate = async (enrollmentId) => {
 
@@ -146,6 +150,23 @@ const generateCertificate = async (enrollmentId) => {
                     totalAssessments: assessmentStatus.totalAssessments
                 }
             }
+        );
+    }
+
+
+    /*
+     * 4b. J18: live-class attendance (only when the course has held classes)
+     */
+    const attendance =
+        await attendanceService.certificateRequirement(id);
+
+    if (attendance.applicable && !attendance.requirementMet) {
+
+        throw new CertificateError(
+            409,
+            "NOT_ELIGIBLE",
+            `Certificate not available. Live class attendance is ${attendance.percentage}%. Minimum required is ${attendance.required}%.`,
+            { details: { attendancePercentage: attendance.percentage, requiredAttendance: attendance.required } }
         );
     }
 

@@ -4,6 +4,9 @@ const assessmentService =
 const lessonProgressRepository =
     require("../repositories/lessonProgressRepository");
 
+const attendanceService =
+    require("../services/attendanceService");
+
 
 /*
  * ---------------------------------------------
@@ -12,6 +15,7 @@ const lessonProgressRepository =
  * Requirements:
  * 1. Course completion >= 80%
  * 2. Required assessments passed
+ * 3. Live-class attendance >= 75% (J18; only when the course has held classes)
  *
  * Certificate generation itself is handled
  * automatically by the Automation Engine.
@@ -85,9 +89,20 @@ const getCertificateEligibility = async (
         /*
          * Final eligibility
          */
+        /*
+         * J18: attendance requirement (met when no classes were held)
+         */
+        const attendance =
+            await attendanceService
+                .certificateRequirement(
+                    enrollmentId
+                );
+
+
         const eligible =
             courseCompleted &&
-            assessmentsCompleted;
+            assessmentsCompleted &&
+            attendance.requirementMet;
 
 
         return res.status(200).json({
@@ -127,6 +142,21 @@ const getCertificateEligibility = async (
 
                     requirementMet:
                         assessmentsCompleted
+                },
+
+                attendance: {
+
+                    applicable:
+                        attendance.applicable,
+
+                    attendancePercentage:
+                        attendance.percentage,
+
+                    requiredPercentage:
+                        attendance.required,
+
+                    requirementMet:
+                        attendance.requirementMet
                 },
 
                 eligible,
